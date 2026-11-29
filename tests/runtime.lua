@@ -1141,17 +1141,23 @@ event("UNIT_HEALTH", "target")
 assert(targetButton.attrs.spell1 == "Mark", "living target returns to missing buffs")
 ns.SetOption("combatResurrection", true)
 assert(targetButton.attrs.macrotext1:find("[combat,@target,help,dead,party] Rebirth", 1, true), "combat resurrection must require explicit opt-in and a group member")
-assert(drivers[targetButton]["ahb-resurrection"]:find("dead", 1, true), "combat glow must be driven by secure dead-unit conditions")
+local resObserver
+for frame, attrs in pairs(drivers) do
+    local condition = attrs["ahb-resurrection"]
+    if condition and condition:find("[@target,combat,help,dead,party]", 1, true) then resObserver = frame; break end
+end
+assert(resObserver and resObserver ~= targetButton and not targetButton:GetScript("OnAttributeChanged"),
+    "combat resurrection must observe its secure condition on a separate frame")
 combat = true
 event("PLAYER_REGEN_DISABLED")
-targetButton.scripts.OnAttributeChanged(targetButton, "ahb-resurrection", "combat")
+resObserver.scripts.OnAttributeChanged(resObserver, "ahb-resurrection", "combat")
 assert(targetButton.regions[2].shown and targetButton.regions[2].texture == 120484, "secure combat-resurrection state must show its spell icon")
-targetButton.scripts.OnAttributeChanged(targetButton, "ahb-resurrection", "none")
+resObserver.scripts.OnAttributeChanged(resObserver, "ahb-resurrection", "none")
 assert(not targetButton.regions[2].shown, "combat resurrection glow must clear when the secure condition clears")
 combat = false
 event("PLAYER_REGEN_ENABLED")
 ns.SetOption("combatResurrection", false)
-assert(not targetButton.attrs.macrotext1:find("Rebirth", 1, true) and not drivers[targetButton]["ahb-resurrection"])
+assert(not targetButton.attrs.macrotext1:find("Rebirth", 1, true) and not drivers[resObserver]["ahb-resurrection"])
 
 local harmful = {}
 local normalAuraGetter = C_UnitAuras.GetAuraDataByIndex
@@ -3030,6 +3036,11 @@ CompactRaidFrame61:SetAttribute("unit", "raidpet3")
 CompactRaidFrameContainer = {frameUpdateList = {mini = {CompactRaidFrame61}}}
 for _, unit in ipairs({"pet", "partypet1", "raidpet3", "target"}) do auras[unit], harmful[unit], ranges[unit] = {}, {}, nil end
 event("UNIT_PET", "player")
+assert(not CompactRaidFrame61:GetScript("OnAttributeChanged"), "private auras require the compact pet container's attribute script slot to be empty")
+local privateAuraHandler = function() end
+CompactRaidFrame61:SetScript("OnAttributeChanged", privateAuraHandler)
+event("UNIT_PET", "player")
+assert(CompactRaidFrame61:GetScript("OnAttributeChanged") == privateAuraHandler, "compact pet refresh must preserve Blizzard's private aura script")
 local pets = {PetFrame, normalParty.PetFrame, CompactRaidFrame61}
 for _, frame in ipairs(pets) do
     assert(frame.attrs.macrotext1:find("Regrowth", 1, true) and not frame.attrs.macrotext1:find("Mark", 1, true), "pet heals work while watchers are off")

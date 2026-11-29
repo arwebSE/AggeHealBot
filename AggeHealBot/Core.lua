@@ -14,6 +14,7 @@ local rejectedBuffs, pendingBuffAttempt = {}, nil
 local hoveredFrame, hoveredRegion, addonTooltip
 local hoverHooks = {}
 local targetVisibilityDrivers = {}
+local resurrectionObservers = {}
 local wandController, wandMacroButton, wandFrames, enemyWandBindings = nil, nil, {}, {}
 local wandMacroButtonName = "AggeHealBotWandStart"
 local optionDefaults = {
@@ -1039,6 +1040,33 @@ local function RefreshHint(frame)
     A.UpdateBuffIndicator(frame, WatcherVisible() and reminder or nil,
         state.nextBuffID, state.watchKind, spell and A.CastProblem(spell, Unit(frame)))
 end
+local function SetCombatResurrectionDriver(frame, condition)
+    local state = frames[frame]
+    if state.combatResCondition == condition then return end
+    state.combatResCondition = condition
+    local observer = resurrectionObservers[frame]
+    if condition then
+        if not observer then
+            -- Blizzard reserves OnAttributeChanged on compact aura containers.
+            observer = CreateFrame("Frame", nil, UIParent)
+            resurrectionObservers[frame] = observer
+            observer:SetScript("OnAttributeChanged", function(_, key, value)
+                local current = frames[frame]
+                if key ~= "ahb-resurrection" or not current then return end
+                current.combatResActive = value == "combat" and AggeHealBotDB.combatResurrection
+                if InCombatLockdown() then
+                    UpdateCombatWatch(frame)
+                    if hoveredFrame == frame then ShowFrameTooltip(frame) end
+                end
+            end)
+        end
+        RegisterAttributeDriver(observer, "ahb-resurrection", condition)
+    else
+        UnregisterAttributeDriver(observer, "ahb-resurrection")
+        observer:SetAttribute("ahb-resurrection", nil)
+        state.combatResActive = nil
+    end
+end
 Apply = function(frame)
     if not ready or InCombatLockdown() then return end
     if not frames[frame] then
@@ -1071,15 +1099,6 @@ Apply = function(frame)
                             evidence = state.buffEvidence, time = GetTime()}
                     end
                 end
-            end
-        end)
-        frame:HookScript("OnAttributeChanged", function(self, key, value)
-            if key ~= "ahb-resurrection" or not frames[self] then return end
-            local state = frames[self]
-            state.combatResActive = value == "combat" and AggeHealBotDB.combatResurrection
-            if InCombatLockdown() then
-                UpdateCombatWatch(self)
-                if hoveredFrame == self then ShowFrameTooltip(self) end
             end
         end)
     end
@@ -1162,11 +1181,9 @@ Apply = function(frame)
     frames[frame].resurrection = res ~= nil
     if res then buff, buffID = res, normalRes and normalResID or combatResID end
     frames[frame].combatResSpell, frames[frame].combatResID = combatRes, combatResID
-    if combatRes and unit and unit ~= "player" then
-        RegisterAttributeDriver(frame, "ahb-resurrection", "[@" .. unit .. ",combat,help,dead,party] combat; [@" .. unit .. ",combat,help,dead,raid] combat; none")
-    else
-        UnregisterAttributeDriver(frame, "ahb-resurrection")
-    end
+    local resCondition = combatRes and unit and unit ~= "player"
+        and ("[@" .. unit .. ",combat,help,dead,party] combat; [@" .. unit .. ",combat,help,dead,raid] combat; none") or nil
+    SetCombatResurrectionDriver(frame, resCondition)
     local state = frames[frame]
     state.boundBuff, state.boundBuffSpell, state.buffShortcut = nil, nil, nil
     if AggeHealBotDB.watcherModifiers and buff and not res and not cure then
@@ -1256,7 +1273,7 @@ local function RestoreFrame(frame)
     if A.StopHoverCast then A.StopHoverCast(frame) end
     UnregisterAttributeDriver(frame, "spell1")
     UnregisterAttributeDriver(frame, "type1")
-    UnregisterAttributeDriver(frame, "ahb-resurrection")
+    SetCombatResurrectionDriver(frame, nil)
     for key in pairs(state.bindingDrivers) do UnregisterAttributeDriver(frame, key) end
     for key, original in pairs(state.original) do frame:SetAttribute(key, original[1]) end
     frame:RegisterForClicks("AnyUp")

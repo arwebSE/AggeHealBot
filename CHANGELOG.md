@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.4 — 2026-11-29
+
+- Fix a private aura setup error on Blizzard compact party and raid frames, including pet frames. AggeHealBot now tracks combat resurrection alerts on its own frame.
+
 ## 1.2.3 — 2026-11-27
 
 - Add **Stop wanding first** in Advanced, off by default. Start with the **Start wanding** binding or use **Copy wand macro** to set up `/click AggeHealBotWandStart` on your action bar. The next AggeHealBot spell click stops Shoot between bolts. Press again to cast when ready.
