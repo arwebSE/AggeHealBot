@@ -4,6 +4,8 @@ A.version = getMetadata and getMetadata(ADDON, "Version") or "dev"
 local frames, hooks, names, learned, bindings, hookedFrames = {}, {}, {}, {}, {}, {}
 local ready, queued, refresh, discover, Apply, Queue
 A.externalFrames = {}
+A.customUnits = A.customUnits or {}
+local customFrameMode, bindingRevision = false, 0
 local class
 local spellDetails = {}
 local spellRanks = {}
@@ -21,12 +23,13 @@ local optionDefaults = {
     smartBuffs = true, cureWatch = true, combatCures = true,
     combatResurrection = false, resurrectionWatch = true, showPaladinDebug = false,
     playerFrame = true, targetFrame = true, targetOfTargetFrame = true, focusFrame = true,
+    customFrames = false,
     rightClickMenu = false, hideRaidControls = true, hidePartyControls = true,
     showUnlearned = false,
     showAllRanks = false, showMinimap = true, targetOnCast = false,
-    showTooltip = true, replaceBlizzardTooltip = false,
+    showTooltip = true,
     stopWanding = false,
-    watchPets = true, buffPets = false, hovercast = false,
+    watchPets = false, buffPets = false, hovercast = false,
     buffsBeforeCures = false, watcherModifiers = false,
 }
 local function secret(v) return issecretvalue and issecretvalue(v) end
@@ -153,6 +156,7 @@ function A.GetMouseButtons()
     return list
 end
 local function BuildBindings()
+    bindingRevision = bindingRevision + 1
     ReadSpellbook()
     wipe(bindings)
     local defaults = {}
@@ -204,6 +208,8 @@ local function Unit(frame)
     return unit
 end
 local function TargetUnit(frame)
+    local custom = A.customUnits[frame]
+    if custom then return custom.unit end
     local external = A.externalFrames[frame]
     if external then return external.fixedUnit end
     if frame == A.targetButton then return "target" end
@@ -222,7 +228,7 @@ local function Eligible(frame)
         or not frame.GetAttribute or not frame.RegisterForClicks then return false end
     local name = frame:GetName() or ""
     local normalPartyMember = PartyFrame and frame.GetParent and frame:GetParent() == PartyFrame
-    if not (A.externalFrames[frame] or (A.IsPetFrame and A.IsPetFrame(frame)) or TargetUnit(frame) or normalPartyMember or name == "PlayerFrame" or name:match("^PartyMemberFrame%d+$")
+    if not (A.externalFrames[frame] or TargetUnit(frame) or (A.IsPetFrame and A.IsPetFrame(frame)) or normalPartyMember or name == "PlayerFrame" or name:match("^PartyMemberFrame%d+$")
         or name:match("^PartyFrameMemberFrame%d+$") or name:match("^CompactPartyFrameMember%d+$")
         or name:match("^CompactRaidFrame%d+$") or name:match("^CompactRaidGroup%d+Member%d+$")) then return false end
     return true
@@ -497,6 +503,7 @@ end
 local function UpdateCombatWatch(frame)
     local state = frames[frame]
     if not state then return end
+    if A.customUnits[frame] and ReadFlag(frame.IsShown, frame) ~= true then return end
     local spell, id, kind, debuff
     if state.combatResActive and AggeHealBotDB.combatResurrection then
         spell, id, kind = state.combatResSpell, state.combatResID, "resurrection"
@@ -749,7 +756,14 @@ function A.ConfigureHoverAction(button, frame, binding)
     return true
 end
 local function BindingAction(frame, binding)
-    if (frame == PlayerFrame or (TargetUnit(frame) and (not A.externalFrames[frame] or A.externalFrames[frame].option))) and binding.prefix == "" and binding.button == 2 and AggeHealBotDB.rightClickMenu then return "togglemenu" end
+    if binding.prefix == "" and binding.button == 2 and AggeHealBotDB.rightClickMenu then
+        local custom = A.customUnits[frame]
+        if custom then
+            if custom.nativeMenu then return "togglemenu" end
+        elseif frame == PlayerFrame or (TargetUnit(frame) and (not A.externalFrames[frame] or A.externalFrames[frame].option)) then
+            return "togglemenu"
+        end
+    end
     return binding.action
 end
 local function FindBuffShortcut(frame, spell)
@@ -769,14 +783,76 @@ local function FindBuffShortcut(frame, spell)
         end
     end
 end
+local function UsesAddonTooltip(isPlayer)
+    return AggeHealBotDB.showTooltip and isPlayer
+end
+local function SetHUDTooltipAnchor(tooltip, owner)
+    tooltip:ClearAllPoints()
+    if GameTooltip_SetDefaultAnchor then GameTooltip_SetDefaultAnchor(tooltip, owner)
+    else
+        tooltip:SetOwner(owner, "ANCHOR_NONE")
+        tooltip:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -16, 16)
+    end
+end
+local function GetAddonTooltip()
+    if not addonTooltip then
+        addonTooltip = CreateFrame("GameTooltip", "AggeHealBotTooltip", UIParent, "GameTooltipTemplate")
+        addonTooltip:SetFrameStrata("TOOLTIP")
+        addonTooltip:SetFrameLevel(100)
+        addonTooltip:EnableMouse(false)
+        addonTooltip:SetClampedToScreen(true)
+    end
+    return addonTooltip
+end
+local function ResetAddonTooltipDetails(tooltip)
+    if tooltip.ahbInlineSpec then tooltip.ahbInlineSpec:Hide() end
+    if tooltip.ahbHeaderParts then
+        for _, text in pairs(tooltip.ahbHeaderParts) do text:Hide() end
+    end
+    local title = _G.AggeHealBotTooltipTextLeft1
+    if title then title:SetAlpha(1) end
+    local left, right = _G.AggeHealBotTooltipTextLeft2, _G.AggeHealBotTooltipTextRight2
+    if left and right then
+        left:SetAlpha(1)
+        if GameTooltipText then left:SetFontObject(GameTooltipText); right:SetFontObject(GameTooltipText) end
+        right:ClearAllPoints()
+        right:SetJustifyH("RIGHT")
+        right:SetPoint("RIGHT", tooltip, "RIGHT", -10, 0)
+        right:SetPoint("TOP", left, "TOP", 0, 0)
+    end
+end
+function A.ShowLayoutGripTooltip(grip)
+    local tooltip = AggeHealBotDB.showTooltip and GetAddonTooltip() or GameTooltip
+    if tooltip == addonTooltip then
+        GameTooltip:Hide()
+        ResetAddonTooltipDetails(tooltip)
+    end
+    SetHUDTooltipAnchor(tooltip, grip)
+    tooltip:ClearLines()
+    tooltip:AddLine("AggeHealBot layout", 1, 0.82, 0)
+    tooltip:AddLine("Shift + Ctrl + Left Click to edit the layout.", 1, 1, 1)
+    tooltip:Show()
+end
+function A.HideLayoutGripTooltip(grip)
+    if addonTooltip and addonTooltip:IsOwned(grip) then addonTooltip:Hide() end
+    if GameTooltip:IsOwned(grip) then GameTooltip:Hide() end
+end
+local function OwnsNativeTooltip(frame, region)
+    local visual = TargetVisual(frame)
+    return GameTooltip and (GameTooltip:IsOwned(frame)
+        or (visual and GameTooltip:IsOwned(visual)) or (region and GameTooltip:IsOwned(region)))
+end
 local function SuppressNativeTooltip()
     local frame = hoveredFrame
-    if not frame or not frames[frame] or not AggeHealBotDB.showTooltip or not AggeHealBotDB.replaceBlizzardTooltip
-        or not addonTooltip or not addonTooltip:IsShown() then return end
-    local visual = TargetVisual(frame) or frame
-    if GameTooltip:IsOwned(frame) or GameTooltip:IsOwned(visual)
-        or (hoveredRegion and GameTooltip:IsOwned(hoveredRegion)) then GameTooltip:Hide() end
+    if not frame or not frames[frame] or not addonTooltip or not addonTooltip:IsShown() then return end
+    local unit = Unit(frame)
+    if not UsesAddonTooltip(unit and ReadFlag(UnitIsPlayer, unit) == true) then return end
+    if OwnsNativeTooltip(frame, hoveredRegion) then GameTooltip:Hide() end
 end
+local tooltipFactions = {
+    Alliance = {atlas = "UI-HUD-UnitFrame-Player-PVP-AllianceIcon", color = "|cff81bbff"},
+    Horde = {atlas = "UI-HUD-UnitFrame-Player-PVP-HordeIcon", color = "|cffff897d"},
+}
 local function ShowFrameTooltip(frame)
     local state = frames[frame]
     if not state or not GameTooltip then return end
@@ -786,86 +862,40 @@ local function ShowFrameTooltip(frame)
         return
     end
     local unit = Unit(frame)
-    if not AggeHealBotDB.showTooltip and addonTooltip then addonTooltip:Hide() end
-    local replaceNative = AggeHealBotDB.showTooltip and AggeHealBotDB.replaceBlizzardTooltip
-    if unit and not replaceNative then
-        -- Leave Blizzard's unit details intact, including its normal live
-        -- refreshes; our binding information lives in a separate panel.
+    local isPlayer = unit and ReadFlag(UnitIsPlayer, unit) == true
+    if not UsesAddonTooltip(isPlayer) then
+        if addonTooltip then addonTooltip:Hide() end
+        if not unit then return end
         local ownsResourceTip = hoveredFrame == frame and hoveredRegion and hoveredRegion ~= frame
-            and GameTooltip:IsOwned(hoveredRegion)
-        local needsAnchor = not GameTooltip:IsOwned(frame)
+            and GameTooltip:IsOwned(hoveredRegion) and GameTooltip:IsShown()
+        local needsAnchor = not GameTooltip:IsOwned(frame) or not GameTooltip:IsShown()
         if not ownsResourceTip and GameTooltip.GetAnchorType then
             local ok, kind = pcall(GameTooltip.GetAnchorType, GameTooltip)
             if ok and not secret(kind) and kind ~= "ANCHOR_NONE" then needsAnchor = true end
         end
         if needsAnchor and not ownsResourceTip then
-            -- The friendly-target click surface has no native OnEnter to
-            -- position GameTooltip. Use Blizzard's default anchor so it does
-            -- not occupy the same frame-relative position as our panel.
-            if GameTooltip_SetDefaultAnchor then GameTooltip_SetDefaultAnchor(GameTooltip, frame)
-            else
-                GameTooltip:SetOwner(frame, "ANCHOR_NONE")
-                GameTooltip:ClearAllPoints()
-                GameTooltip:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -16, 16)
-            end
+            SetHUDTooltipAnchor(GameTooltip, frame)
             GameTooltip:SetUnit(unit)
         end
         GameTooltip:Show()
+        return
     end
-    if not AggeHealBotDB.showTooltip then return end
-    -- Use an addon-owned tooltip; native unit-data refreshes must not replace
-    -- its binding lines. Suppression is limited to this hovered unit's owners.
-    if not addonTooltip then
-        addonTooltip = CreateFrame("GameTooltip", "AggeHealBotTooltip", UIParent, "GameTooltipTemplate")
-        addonTooltip:SetFrameStrata("TOOLTIP")
-        addonTooltip:SetFrameLevel(100)
-        addonTooltip:EnableMouse(false)
-    end
-    if replaceNative and not hooks.nativeTooltipShow then
+    local tooltip = GetAddonTooltip()
+    if not hooks.nativeTooltipShow then
         GameTooltip:HookScript("OnShow", SuppressNativeTooltip)
         hooks.nativeTooltipShow = true
     end
-    local tooltip = addonTooltip
-    tooltip:SetOwner(frame, "ANCHOR_NONE")
-    local visual = TargetVisual(frame) or frame
-    local content = visual.TargetFrameContent and visual.TargetFrameContent.TargetFrameContentMain
-    local external = A.externalFrames[frame]
-    local anchor = (external and external.tooltipAnchor) or visual.healthbar or visual.healthBar or visual.HealthBar
-        or (content and content.HealthBarsContainer and content.HealthBarsContainer.HealthBar) or visual
-    if frame == A.targetButton or frame == A.focusButton then
-        anchor = (visual.GetPortrait and visual:GetPortrait()) or visual.portrait
-            or (frame == A.focusButton and _G.FocusFramePortrait or _G.TargetFramePortrait) or anchor
-    end
-    tooltip:ClearAllPoints()
-    tooltip:SetPoint("BOTTOMLEFT", anchor, "TOPRIGHT", 8, 8)
-    tooltip:SetClampedToScreen(true)
+    SetHUDTooltipAnchor(tooltip, frame)
     local name = unit and UnitName and UnitName(unit)
     if secret(name) or type(name) ~= "string" then name = "Unit" end
-    -- Reset reused line-two regions before an NPC/binding row takes their place.
-    local oldLeft = _G.AggeHealBotTooltipTextLeft2
-    local oldRight = _G.AggeHealBotTooltipTextRight2
-    if oldLeft and oldRight then
-        oldLeft:SetAlpha(1)
-        if GameTooltipText then oldLeft:SetFontObject(GameTooltipText); oldRight:SetFontObject(GameTooltipText) end
-        oldRight:ClearAllPoints()
-        oldRight:SetJustifyH("RIGHT")
-        oldRight:SetPoint("RIGHT", tooltip, "RIGHT", -10, 0)
-        oldRight:SetPoint("TOP", oldLeft, "TOP", 0, 0)
-    end
-    if tooltip.ahbInlineSpec then tooltip.ahbInlineSpec:Hide() end
-    if tooltip.ahbHeaderParts then
-        for _, text in pairs(tooltip.ahbHeaderParts) do text:Hide() end
-    end
+    ResetAddonTooltipDetails(tooltip)
     tooltip:ClearLines()
     local r, g, b = 1, 0.82, 0
     local classLabel
-    if unit and UnitClass and UnitIsPlayer then
-        local playerOK, isPlayer = pcall(UnitIsPlayer, unit)
+    if UnitClass then
         local classOK, localizedClass, classToken = pcall(UnitClass, unit)
-        if playerOK and not secret(isPlayer) and isPlayer == true and classOK
-            and not secret(localizedClass) and type(localizedClass) == "string" then classLabel = localizedClass end
-        if playerOK and not secret(isPlayer) and isPlayer == true and classOK
-            and not secret(classToken) and type(classToken) == "string" then
+        if classOK and not secret(localizedClass) and type(localizedClass) == "string" then classLabel = localizedClass end
+        if classOK and not secret(classToken) and type(classToken) == "string" then
             local color = RAID_CLASS_COLORS and RAID_CLASS_COLORS[classToken]
             if color then r, g, b = color.r, color.g, color.b end
         end
@@ -880,7 +910,8 @@ local function ShowFrameTooltip(frame)
         end
     end
     if levelText then title = name .. " |cffffffff·|r |cffffd100Lv" .. levelText .. "|r" end
-    tooltip:AddDoubleLine(title, "AggeHealBot", r, g, b, 0.5, 1, 0.7)
+    local badge = A.IsAggeHealBotUser(unit) and "AggeHealBot user" or ""
+    tooltip:AddDoubleLine(title, badge, r, g, b, 0.5, 1, 0.7)
     local heading = _G.AggeHealBotTooltipTextLeft1
     local label = _G.AggeHealBotTooltipTextRight1
     if heading and GameTooltipHeaderText then
@@ -892,8 +923,10 @@ local function ShowFrameTooltip(frame)
         label:SetFontObject(GameFontHighlightSmall)
         label:SetTextColor(0.5, 1, 0.7)
     end
-    local spec = A.GetUnitSpec(unit)
+    local spec, specIcon, specColor = A.GetUnitSpec(unit)
     local details = spec
+    if details and specColor then details = "|cff" .. specColor .. details .. "|r" end
+    if details and specIcon then details = ("|T%s:11:11:0:0|t %s"):format(specIcon, details) end
     if classLabel and details then tooltip:AddDoubleLine(details, classLabel, 0.8, 0.8, 0.8, r, g, b)
     elseif classLabel then
         -- An empty spec column has zero text height. Anchoring the larger class
@@ -909,6 +942,26 @@ local function ShowFrameTooltip(frame)
         if GameFontHighlightSmall then specText:SetFontObject(GameFontHighlightSmall) end
         if GameFontHighlight then classText:SetFontObject(GameFontHighlight) end
         classText:SetTextColor(r, g, b)
+    end
+    local race, guild, faction, pvp, factionTag = A.GetPlayerTooltipDetails(unit)
+    local playerLabel = PLAYER or "Player"
+    local identity = race and (race .. " |cffadb7c5(" .. playerLabel .. ")|r") or playerLabel
+    local status = faction
+    local style = factionTag and tooltipFactions[factionTag]
+    if faction and style then
+        status = style.color .. faction .. "|r"
+        if CreateAtlasMarkup then status = CreateAtlasMarkup(style.atlas, 12, 12) .. " " .. status end
+    end
+    if pvp then
+        local pvpLabel = "|cffffd280PvP|r"
+        status = status and (status .. "  " .. pvpLabel) or pvpLabel
+    end
+    if status then tooltip:AddDoubleLine(identity, status, 0.9, 0.92, 0.96, 0.73, 0.78, 0.85)
+    else tooltip:AddLine(identity, 0.9, 0.92, 0.96) end
+    if guild then
+        local guildColor = ChatTypeInfo and ChatTypeInfo.GUILD
+        tooltip:AddLine(guild, guildColor and guildColor.r or 0.25,
+            guildColor and guildColor.g or 1, guildColor and guildColor.b or 0.25)
     end
     local prefix = (IsAltKeyDown and IsAltKeyDown() and "alt-" or "")
         .. (IsControlKeyDown and IsControlKeyDown() and "ctrl-" or "")
@@ -956,6 +1009,8 @@ local function ShowFrameTooltip(frame)
             end
         end
     end
+    if tooltip.SetCustomLineSpacing then tooltip:SetCustomLineSpacing(3) end
+    if tooltip.SetPadding then tooltip:SetPadding(4, 4, 4, 3) end
     tooltip:Show()
     SuppressNativeTooltip()
     if heading and levelText then
@@ -998,7 +1053,7 @@ local function ShowFrameTooltip(frame)
             inline:SetTextColor(0.8, 0.8, 0.8)
             inline:Show()
             specText:SetAlpha(0)
-            classText:SetPoint("BOTTOMLEFT", inline, "BOTTOMRIGHT", 4, -1)
+            classText:SetPoint("BOTTOMLEFT", inline, "BOTTOMRIGHT", 6, -1)
         else
             classText:SetPoint("BOTTOMLEFT", specText, "BOTTOMLEFT", 0, -1)
         end
@@ -1022,14 +1077,14 @@ local function HookHover(frame, region)
         if hoveredRegion ~= self then return end
         hoveredFrame, hoveredRegion = nil, nil
         if addonTooltip and addonTooltip:IsOwned(frame) then addonTooltip:Hide() end
-        if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+        if OwnsNativeTooltip(frame, self) then GameTooltip:Hide() end
     end)
 end
 function A.HideFrameHover(frame)
     if hoveredFrame == frame then
+        if OwnsNativeTooltip(frame, hoveredRegion) then GameTooltip:Hide() end
         hoveredFrame, hoveredRegion = nil, nil
         if addonTooltip then addonTooltip:Hide() end
-        if GameTooltip and GameTooltip:IsOwned(frame) then GameTooltip:Hide() end
     end
 end
 local function RefreshHint(frame)
@@ -1069,15 +1124,24 @@ local function SetCombatResurrectionDriver(frame, condition)
 end
 Apply = function(frame)
     if not ready or InCombatLockdown() then return end
-    if not frames[frame] then
-        frames[frame] = {original = {}, bindingDrivers = {}}
+    local state = frames[frame]
+    if not state then state = {original = {}, bindingDrivers = {}}; frames[frame] = state end
+    local custom = A.customUnits[frame]
+    if custom then
+        local raid = ReadFlag(IsInRaid) == true
+        local activeGroup = not custom.group or (raid and custom.group == "raid") or (not raid and custom.group == "party")
+        local hasUnit = activeGroup and ReadFlag(UnitExists, custom.unit) == true
+        if not hasUnit and not state.customHadUnit and state.bindingRevision == bindingRevision then return end
+        state.customHadUnit, state.bindingRevision = hasUnit, bindingRevision
     end
     HookHover(frame, frame)
     local visual = TargetVisual(frame) or frame
     local content = visual.TargetFrameContent and visual.TargetFrameContent.TargetFrameContentMain
-    HookHover(frame, visual.healthbar or visual.healthBar or visual.HealthBar
-        or (content and content.HealthBarsContainer and content.HealthBarsContainer.HealthBar))
-    HookHover(frame, visual.manabar or visual.manaBar or visual.ManaBar or visual.powerBar or visual.PowerBar or (content and content.ManaBar))
+    if not custom then
+        HookHover(frame, visual.healthbar or visual.healthBar or visual.HealthBar
+            or (content and content.HealthBarsContainer and content.HealthBarsContainer.HealthBar))
+        HookHover(frame, visual.manabar or visual.manaBar or visual.ManaBar or visual.powerBar or visual.PowerBar or (content and content.ManaBar))
+    end
     local external = A.externalFrames[frame]
     if external then
         for _, region in pairs(external.hoverRegions) do HookHover(frame, region) end
@@ -1184,7 +1248,6 @@ Apply = function(frame)
     local resCondition = combatRes and unit and unit ~= "player"
         and ("[@" .. unit .. ",combat,help,dead,party] combat; [@" .. unit .. ",combat,help,dead,raid] combat; none") or nil
     SetCombatResurrectionDriver(frame, resCondition)
-    local state = frames[frame]
     state.boundBuff, state.boundBuffSpell, state.buffShortcut = nil, nil, nil
     if AggeHealBotDB.watcherModifiers and buff and not res and not cure then
         local shortcut, spell = FindBuffShortcut(frame, buff)
@@ -1245,6 +1308,7 @@ end
 local function Register(frame)
     -- Compact frame hooks also receive forbidden nameplate children.
     if not frame or (frame.IsForbidden and frame:IsForbidden()) or frame.namePlateFrame then return end
+    if A.customUnits[frame] then Apply(frame); return end
     local external = A.externalFrames[frame]
     if external and external.option and not AggeHealBotDB[external.option] then return end
     if frame == PlayerFrame and not AggeHealBotDB.playerFrame then return end
@@ -1394,11 +1458,13 @@ refresh = function()
             wandController:SetAttribute("armed", nil)
         end
     end
-    ApplyRaidControls()
-    if PlayerFrame and frames[PlayerFrame] and not AggeHealBotDB.playerFrame then
-        RestoreFrame(PlayerFrame)
+    if customFrameMode then
+        A.RefreshCustomFrames(Register)
+    else
+        ApplyRaidControls()
+        if PlayerFrame and frames[PlayerFrame] and not AggeHealBotDB.playerFrame then RestoreFrame(PlayerFrame) end
+        discover()
     end
-    discover()
     for frame in pairs(frames) do Apply(frame) end
     if hoveredFrame and frames[hoveredFrame] then ShowFrameTooltip(hoveredFrame) end
 end
@@ -1407,7 +1473,8 @@ Queue = function()
     queued = true
     C_Timer.After(0, function() queued = false; refresh() end)
 end
-A.RefreshHoverBindings = function() Queue() end
+A.RefreshHoverBindings = function() bindingRevision = bindingRevision + 1; Queue() end
+A.IsCustomFrameMode = function() return customFrameMode end
 A.GetBindings = function() return bindings end
 A.GetPlayerClass = function() return class end
 A.IsSpellLearned = IsLearned
@@ -1538,7 +1605,7 @@ function A.ResetWatchers()
     AggeHealBotDB.watcherModifiers = false
     AggeHealBotDB.resurrectionWatch, AggeHealBotDB.combatResurrection = true, false
     AggeHealBotDB.resurrectionRanks = nil
-    AggeHealBotDB.watchPets = true
+    AggeHealBotDB.watchPets = optionDefaults.watchPets
     AggeHealBotDB.buffPets = optionDefaults.buffPets
     Queue()
 end
@@ -1702,34 +1769,36 @@ end
 A.SetOption = function(key, value)
     if optionDefaults[key] == nil then return end
     AggeHealBotDB[key] = value and true or false
-    if key == "showTooltip" or key == "replaceBlizzardTooltip" then RefreshTooltip(); return end
+    if key == "customFrames" then return end
+    if key == "showTooltip" then RefreshTooltip(); return end
     if key == "showMinimap" then if A.UpdateMinimap then A.UpdateMinimap() end; return end
     if key == "showUnlearned" or key == "showAllRanks" then return end
+    if key == "targetOnCast" or key == "stopWanding" or key == "rightClickMenu" or key == "hovercast" then
+        bindingRevision = bindingRevision + 1
+    end
     Queue()
     if InCombatLockdown() then for frame in pairs(frames) do UpdateCombatWatch(frame) end end
 end
-A.ResetBindings = function()
+function A.ResetHomeOptions()
+    for _, key in ipairs({"smartBuffs", "cureWatch", "showMinimap", "hovercast", "showUnlearned", "showAllRanks"}) do
+        AggeHealBotDB[key] = optionDefaults[key]
+    end
     wipe(AggeHealBotDB.bindings)
     AggeHealBotDB.hoverBindings = nil
-    if not InCombatLockdown() then BuildBindings() end
-    Queue()
-end
-A.ResetOptions = function()
-    for key, value in pairs(optionDefaults) do AggeHealBotDB[key] = value end
-    AggeHealBotDB.paladinBlessings = nil
-    AggeHealBotDB.buffWatch = nil
-    AggeHealBotDB.cureWatchRules = nil
-    AggeHealBotDB.resurrectionRanks = nil
+    AggeHealBotDB.extraMouseButtons = nil
     if A.UpdateMinimap then A.UpdateMinimap() end
+    if not InCombatLockdown() then BuildBindings() end
     RefreshTooltip()
     Queue()
     if InCombatLockdown() then for frame in pairs(frames) do UpdateCombatWatch(frame) end end
+    return optionDefaults.customFrames
 end
 function A.ResetAdvancedOptions()
-    for _, key in ipairs({"playerFrame", "targetFrame", "targetOfTargetFrame", "focusFrame",
-        "rightClickMenu", "hidePartyControls", "hideRaidControls", "showPaladinDebug", "replaceBlizzardTooltip", "stopWanding"}) do
+    for _, key in ipairs({"playerFrame", "targetFrame", "targetOfTargetFrame", "focusFrame", "showTooltip", "targetOnCast",
+        "rightClickMenu", "hidePartyControls", "hideRaidControls", "showPaladinDebug", "stopWanding"}) do
         AggeHealBotDB[key] = optionDefaults[key]
     end
+    bindingRevision = bindingRevision + 1
     RefreshTooltip()
     Queue()
     if InCombatLockdown() then for frame in pairs(frames) do UpdateCombatWatch(frame) end end
@@ -1739,7 +1808,8 @@ A.GetPaladinRule = function(targetClass)
     return (rule == "off" or A.paladinBlessings[rule]) and rule or "auto"
 end
 A.SetPaladinRule = function(targetClass, rule)
-    if (class ~= "PALADIN" and not AggeHealBotDB.showPaladinDebug) or (rule ~= "auto" and rule ~= "off" and not A.paladinBlessings[rule]) then return false end
+    if (class ~= "PALADIN" and not AggeHealBotDB.showPaladinDebug)
+        or (rule ~= "auto" and rule ~= "off" and not A.paladinBlessings[rule]) then return false end
     local valid
     for _, token in ipairs(A.paladinClasses) do if token == targetClass then valid = true end end
     if not valid then return false end
@@ -1765,15 +1835,22 @@ SlashCmdList.AGGEHEALBOT = function(msg)
     elseif msg == "status" then
         local n = 0
         for _ in pairs(frames) do n = n + 1 end
-        Print(A.version .. " | " .. n .. " stock frames registered | buffs " .. (AggeHealBotDB.smartBuffs and "on" or "off"))
+        Print(A.version .. " | " .. n .. (customFrameMode and " custom frames registered" or " native frames registered")
+            .. " | buffs " .. (AggeHealBotDB.smartBuffs and "on" or "off"))
     else ShowSettings() end
 end
 local eventFrame = CreateFrame("Frame")
 eventFrame:RegisterEvent("STOP_AUTOREPEAT_SPELL")
-for _, event in ipairs({"ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_TARGET_CHANGED", "PLAYER_FOCUS_CHANGED", "UNIT_TARGET", "INSPECT_READY", "UNIT_FACTION", "GROUP_ROSTER_UPDATE", "PLAYER_ROLES_ASSIGNED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "MODIFIER_STATE_CHANGED", "SPELLS_CHANGED", "UNIT_AURA", "UNIT_HEALTH", "UNIT_DISPLAYPOWER", "UNIT_POWER_UPDATE", "SPELL_UPDATE_USABLE", "SPELL_UPDATE_COOLDOWN", "UNIT_FLAGS", "UNIT_CONNECTION", "INCOMING_RESURRECT_CHANGED", "UNIT_PET", "UI_ERROR_MESSAGE", "UNIT_SPELLCAST_SENT", "UNIT_SPELLCAST_SUCCEEDED"}) do
+for _, event in ipairs({"ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_TARGET_CHANGED", "PLAYER_FOCUS_CHANGED", "UNIT_TARGET", "INSPECT_READY", "UNIT_FACTION", "GROUP_ROSTER_UPDATE", "GROUP_JOINED", "GROUP_LEFT", "CHAT_MSG_ADDON", "PLAYER_ROLES_ASSIGNED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "MODIFIER_STATE_CHANGED", "SPELLS_CHANGED", "UNIT_AURA", "UNIT_HEALTH", "UNIT_DISPLAYPOWER", "UNIT_POWER_UPDATE", "SPELL_UPDATE_USABLE", "SPELL_UPDATE_COOLDOWN", "UNIT_FLAGS", "UNIT_CONNECTION", "INCOMING_RESURRECT_CHANGED", "UNIT_PET", "UI_ERROR_MESSAGE", "UNIT_SPELLCAST_SENT", "UNIT_SPELLCAST_SUCCEEDED"}) do
     eventFrame:RegisterEvent(event)
 end
-eventFrame:SetScript("OnEvent", function(_, event, arg, message, castGUID, spellID)
+eventFrame:SetScript("OnEvent", function(_, event, ...)
+    if event == "CHAT_MSG_ADDON" then
+        local detected = ready and A.ReceivePlayerPresence(...)
+        if detected and hoveredFrame and A.IsAggeHealBotUser(Unit(hoveredFrame), detected) then RefreshTooltip() end
+        return
+    end
+    local arg, message, castGUID, spellID = ...
     if event == "STOP_AUTOREPEAT_SPELL" then
         if wandController and not InCombatLockdown() then wandController:SetAttribute("armed", nil) end
     elseif event == "ADDON_LOADED" and arg == ADDON then
@@ -1782,6 +1859,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg, message, castGUID, spell
         if AggeHealBotDB.targetOfTargetFrame == nil and AggeHealBotDB.targetFrame ~= nil then
             AggeHealBotDB.targetOfTargetFrame = AggeHealBotDB.targetFrame
         end
+        AggeHealBotDB.tooltipPlayersOnly, AggeHealBotDB.replaceBlizzardTooltip = nil, nil
         for key, value in pairs(optionDefaults) do
             if AggeHealBotDB[key] == nil then AggeHealBotDB[key] = value end
         end
@@ -1790,7 +1868,9 @@ eventFrame:SetScript("OnEvent", function(_, event, arg, message, castGUID, spell
     elseif event == "PLAYER_LOGIN" then
         local token
         token, class = UnitClass("player")
+        customFrameMode = AggeHealBotDB.customFrames == true
         ready = true
+        A.UpdatePlayerPresence()
         BuildBindings()
         refresh()
         -- Movement and secrecy transitions need not emit UNIT_AURA. Poll
@@ -1829,6 +1909,8 @@ eventFrame:SetScript("OnEvent", function(_, event, arg, message, castGUID, spell
         end)
         Print("v" .. A.version .. " loaded. /ahb for bindings and settings.")
     elseif ready then
+        if event == "GROUP_ROSTER_UPDATE" or event == "GROUP_JOINED" or event == "GROUP_LEFT"
+            or event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_REGEN_ENABLED" then A.UpdatePlayerPresence() end
         if event == "INSPECT_READY" then
             A.UnitSpecReady(arg)
             if hoveredFrame then ShowFrameTooltip(hoveredFrame) end
@@ -1853,22 +1935,30 @@ eventFrame:SetScript("OnEvent", function(_, event, arg, message, castGUID, spell
             end
             if not changed then return end
         end
-        if event == "PLAYER_TARGET_CHANGED" and A.targetButton then
+        if event == "PLAYER_TARGET_CHANGED" then
             -- Never leave a previous target's badge/evidence on the new one.
             pendingBuffAttempt = nil
-            A.UpdateBuffIndicator(A.targetButton)
-            if hoveredFrame == A.targetButton and addonTooltip then addonTooltip:Hide() end
+            local frame = customFrameMode and A.CustomFrameForUnit("target") or A.targetButton
+            if frame then A.UpdateBuffIndicator(frame) end
+            if hoveredFrame == frame and addonTooltip then addonTooltip:Hide() end
         end
-        if event == "PLAYER_FOCUS_CHANGED" and A.focusButton then
+        if event == "PLAYER_FOCUS_CHANGED" then
             pendingBuffAttempt = nil
-            A.UpdateBuffIndicator(A.focusButton)
-            if hoveredFrame == A.focusButton and addonTooltip then addonTooltip:Hide() end
+            local frame = customFrameMode and A.CustomFrameForUnit("focus") or A.focusButton
+            if frame then A.UpdateBuffIndicator(frame) end
+            if hoveredFrame == frame and addonTooltip then addonTooltip:Hide() end
         end
-        if (event == "PLAYER_TARGET_CHANGED" or (event == "UNIT_TARGET" and not secret(arg) and arg == "target"))
-            and A.targetOfTargetButton then
+        if event == "PLAYER_TARGET_CHANGED" or (event == "UNIT_TARGET" and not secret(arg) and arg == "target") then
             pendingBuffAttempt = nil
-            A.UpdateBuffIndicator(A.targetOfTargetButton)
-            if hoveredFrame == A.targetOfTargetButton and addonTooltip then addonTooltip:Hide() end
+            local frame = customFrameMode and A.CustomFrameForUnit("targettarget") or A.targetOfTargetButton
+            if frame then A.UpdateBuffIndicator(frame) end
+            if hoveredFrame == frame and addonTooltip then addonTooltip:Hide() end
+        end
+        if customFrameMode and (event == "PLAYER_FOCUS_CHANGED" or (event == "UNIT_TARGET" and not secret(arg) and arg == "focus")) then
+            pendingBuffAttempt = nil
+            local frame = A.CustomFrameForUnit("focustarget")
+            if frame then A.UpdateBuffIndicator(frame) end
+            if hoveredFrame == frame and addonTooltip then addonTooltip:Hide() end
         end
         if event == "UI_ERROR_MESSAGE" then
             if not pendingBuffAttempt or InCombatLockdown() or secret(arg) or secret(message) then return end
@@ -1896,6 +1986,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg, message, castGUID, spell
             return
         end
         if event == "PLAYER_REGEN_DISABLED" then
+            if customFrameMode then A.LockCustomFrames() end
             pendingBuffAttempt = nil
             A.HideBuffIndicators()
             for frame in pairs(frames) do UpdateCombatWatch(frame) end

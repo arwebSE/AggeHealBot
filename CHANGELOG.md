@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.0 — 2026-12-01
+
+- Add **Custom frames** as an alternative to Blizzard frames under **Home → Mode**. Custom frames cover players, groups, pets, Target, ToT, Focus, and ToF and use your existing bindings and watchers.
+- Add **Edit custom layout** for dragging, snapping, scaling, and hiding frame groups. Sample data fills empty slots. Party and raid layouts have separate scale, portrait, and spec-icon settings. Choose a health text format and toggle character surnames, pets, or the handle label.
+- Add a player tooltip in Blizzard's HUD tooltip area with talent icons, guild chat colors, faction crests, PvP status, and an AggeHealBot user badge for detected group members. **Replace tooltip** and **Target on cast** are in Advanced.
+- Improve the fit of the player and target buff glows around the level badges.
+- Restore the **Paladin** tab for setting blessings by class.
+- Add a brief **What’s New** notification and a permanent settings tab to revisit release highlights.
+- Make **Cure pets** opt-in by default. Existing choices are preserved.
+
 ## 1.2.4 — 2026-11-29
 
 - Fix a private aura setup error on Blizzard compact party and raid frames, including pet frames. AggeHealBot now tracks combat resurrection alerts on its own frame.

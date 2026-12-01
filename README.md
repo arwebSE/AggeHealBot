@@ -2,7 +2,7 @@
 
 **[Download on CurseForge](https://www.curseforge.com/wow/addons/aggehealbot)** · [GitHub release](https://github.com/arwebSE/AggeHealBot/releases/latest)
 
-Click-to-heal on Blizzard and supported X-Perl frames in **WoW Forever**.
+Click-to-heal on Blizzard, custom AggeHealBot, and supported X-Perl frames in **WoW Forever**.
 
 <img src="https://media.forgecdn.net/attachments/2170/4/chatgpt-image-nov-8-2026-11_53_36-pm-png.png" width="340" alt="AggeHealBot missing-buff reminder">
 
@@ -20,6 +20,8 @@ For **Forever 1.60.1**. Every cast requires a click.
 **Auto Self Cast:** Your game-wide preference stays unchanged. Frame clicks use explicit unit targeting. If an older addon version turned Auto Self Cast off, you can re-enable it in WoW's settings.
 
 [Report an issue](https://github.com/arwebSE/AggeHealBot/issues) · [AggeMinimap](https://www.curseforge.com/wow/addons/aggeminimap)
+
+Enjoying AggeHealBot? Please consider supporting its development. Donations help fund updates and bug fixes. [Donate via PayPal](https://www.paypal.com/donate/?hosted_button_id=UBELHJ4FAKYZC)
 
 <details>
 <summary>Manual installation</summary>
@@ -56,13 +58,13 @@ The spell picker opens on **Suggested**, combining heals, buffs and utility. **A
 
 **Show unlearned**, at the top right of the spell picker, adds your class's unlearned healing and support spells. It is off by default. These entries are dimmed and explain their status on hover. You can bind them in advance; they remain inactive until learned and stay saved if you hide unlearned spells again. Offensive spells are not added to this optional catalogue.
 
-**Identify buttons** on Home lets you press a physical mouse button over the diagram to see its number and select its binding. Standard buttons highlight on the mouse; extra buttons highlight in the numbered strip below it. Hold Shift, Ctrl or Alt while detecting to select that modifier combination, or choose a modifier tab afterward. Click Stop identifying before continuing normal editing. Detected buttons save per character; Reset all bindings clears their assignments while keeping the detected hardware list. If a side button arrives as a keyboard key, the capture area reports it instead of treating it as a mouse click. Check the mapping in your mouse software; this feature does not create keyboard bindings. Identifying buttons never casts a spell, and protected binding changes made during combat wait until combat ends.
+**Identify buttons** on Home lets you press a physical mouse button over the diagram to see its number and select its binding. Standard buttons highlight on the mouse; extra buttons highlight in the numbered strip below it. Hold Shift, Ctrl or Alt while detecting to select that modifier combination, or choose a modifier tab afterward. Click Stop identifying before continuing normal editing. Detected buttons save per character. **Reset defaults** on Home clears their assignments and the detected button list. If a side button arrives as a keyboard key, the capture area reports it instead of treating it as a mouse click. Check the mapping in your mouse software; this feature does not create keyboard bindings. Identifying buttons never casts a spell, and protected binding changes made during combat wait until combat ends.
 
 ## Buff priority and settings
 
 Missing-buff priority is **on by default**. It applies only outside combat and only when plain left click is assigned a spell. Every cast still requires a click.
 
-Use the top **Home**, **Watchers** and **Advanced** tabs in `/ahb`. Home contains bindings and general settings. Advanced contains frame support, right-click behavior and separate party/raid control toggles. Its bottom-left Reset advanced settings button resets only those controls, preserving bindings, Home preferences and watcher settings. Watchers shows buffs and cures side by side: enable or disable individual spells, change their order with up/down arrows, and choose **Cures first** or **Buffs first**. Choices save for the current character. **Reset watcher settings** restores the original lists and priorities; **Reset settings** also resets these choices. The default remains cures before buffs, using debuff order until cure priorities are customized. Resurrection stays first. Unlearned spells remain configurable and activate when trained. Paladins can open **Choose blessings by class** directly from the **Blessings** section in Watchers. Advanced has a default-off Preview Paladin blessings option for testing. Shaman has no automatic buff list; its buffs remain manually bindable.
+Use the top **Home**, **Watchers** and **Advanced** tabs in `/ahb`. Home contains bindings and general settings. **Reset defaults** restores the Home options and bindings. **Reset everything** in Advanced restores all addon settings for the character. Advanced contains frame support, right-click behavior and separate party/raid control toggles. Its bottom-left Reset advanced settings button resets only those controls, preserving bindings, Home preferences and watcher settings. Watchers shows buffs and cures side by side: enable or disable individual spells, change their order with up/down arrows, and choose **Cures first** or **Buffs first**. Choices save for the current character. **Reset watcher settings** restores the original lists and priorities. The default remains cures before buffs, using debuff order until cure priorities are customized. Resurrection stays first. Unlearned spells remain configurable and activate when trained. Paladins can configure blessings by class on the **Paladin** tab. Shaman has no automatic buff list; its buffs remain manually bindable.
 
 - Druid: Mark of the Wild, then Thorns. Gift of the Wild satisfies Mark.
 - Priest: Fortitude, Divine Spirit and Shadow Protection, when learned. Their group versions satisfy the corresponding buff.
@@ -87,7 +89,7 @@ The tooltip puts class and known spec on one row. Hovering an eligible player ca
 
 By default, outside combat, plain left-click prioritizes a learned reagent-free resurrection on a dead friendly player, then a learned cure for a removable debuff, then missing buffs, then your assigned heal. The Watchers tab can put buffs before cures; resurrection stays first. Its default-on Resurrection watcher toggle can disable automatic resurrection watching without changing manual spell bindings. The adjacent Combat resurrection option requires Resurrection watcher. Each resurrection spell has its own rank dropdown: Auto uses the highest learned rank, while a selected learned rank stays fixed. Choices save per character and reset to Auto with Reset watcher settings. Rank changes made during combat apply afterward. Reset watcher settings is anchored at the bottom and restores these resurrection options too. Resurrection has a pale-blue glow, and cure watching has a red glow. Cure watching can be disabled in `/ahb`.
 
-Buff watches apply to players by default. Enable **Buff pets** in Watchers to also watch Thorns on friendly pets. The pet option is independent of player recipient filters. **Cure pets** in Watchers is on by default and watches removable debuffs on friendly pets. Stock pet, normal party-pet, compact pet and supported X-Perl pet frames accept your healing bindings and show hover tooltips regardless of this setting. Resurrection remains player-only; ordinary NPCs support manual click bindings without automatic watches.
+Buff watches apply to players by default. Enable **Buff pets** in Watchers to also watch Thorns on friendly pets. The pet option is independent of player recipient filters. Enable **Cure pets** in Watchers to watch removable debuffs on friendly pets. Stock pet, normal party-pet, compact pet and supported X-Perl pet frames accept your healing bindings and show hover tooltips regardless of this setting. Resurrection remains player-only; ordinary NPCs support manual click bindings without automatic watches.
 
 **Combat resurrection** in Watchers is off by default. Enable it to allow learned combat resurrection spells, including those that consume reagents. Combat resurrection uses secure conditions for dead party/raid members. Automatic cure priority runs outside combat, when aura data is readable.
 
@@ -97,13 +99,25 @@ The **Cure in combat** toggle beside the Cures settings in Watchers enables comb
 
 **X-Perl:** Automatically detects the Forever build's shared unit-frame registry. Player, party, raid, friendly target, focus and target-of-target frames use the same bindings, hover details and player-only buff/cure/resurrection watchers. Existing Advanced frame toggles apply. X-Perl keeps its own enemy-frame interactions. X-Perl pet frames also use your bindings and the Buff pets and Cure pets settings. Party-target and arena frames are excluded. The adapter stays inactive when X-Perl is absent.
 
-**Show tooltip** on Home is on by default. Turn it off to hide AggeHealBot's hover binding panel while keeping the normal unit tooltip and all click bindings/watchers. **Replace Blizzard tooltip** in Advanced is off by default; enable it to hide the matching native unit/resource tooltip while ours is displayed. If Show tooltip is off, the normal tooltip is used even with replacement selected. Unrelated item, spell and settings tooltips are unaffected.
+**Replace tooltip** in Advanced is on by default. When you hover a supported frame showing a player, it shows AggeHealBot's tooltip in the HUD tooltip area. It displays click bindings, watcher hints, and available player details. Turn the setting off to see only Blizzard's tooltip. NPCs and pets use Blizzard's tooltip. Click bindings and watchers remain active.
+
+In **Home → Mode**, choose **Blizzard frames** or **Custom frames**, then click **Save** to reload with the selected mode. Custom unit frames have shorter rows for pets, ToT, and ToF. Blizzard and X-Perl frames keep their normal behavior. Drag the dotted grip above the outline's top-left corner to move the live frames together outside combat. **Shift + Ctrl + left-click** on the grip opens the layout editor.
+
+**Edit custom layout** in Advanced starts with **Sample data** on to fill empty slots with examples. Drag any frame to move its group, or use the dotted grip to move every group together. The party defaults to one column with you in the first slot. In party and raid layouts, Target and ToT start to the right of the grid with Focus and ToF below them. Click **Save** to keep your arrangement.
+
+The **Scale** slider saves separate values for party and raid, from 75% to 140%. Party and solo default to 110%. Raids default to 85%. The **ToT** and **ToF** badges identify the targets of your target and focus.
+
+Drag the Target or Focus stack on its own to adjust its placement beside the grid. Nearby groups snap to each other's edges. Dragging the grid carries its attached stacks along. Select a group and check **Hide group** to hide it in the current layout. Hidden groups remain selectable in the dropdown. **Show pets** and **Show last names** are off by default. **Show portraits** and **Show spec icons** default to on for party and off for raid, with separate saved choices. **Health text** defaults to current health. The layout editor also lets you hide the label beside the move handle.
+
+The **What’s New** tab keeps the release highlights available after the login notification fades. Use **Replay notification** to show the notification again.
+
+The **AggeHealBot user** label appears on your own tooltip and on group members who run a version that supports detection. Detection uses short, rate-limited messages over WoW's party, raid, or instance chat.
 
 ## Casting behavior
 
 **Minimap icon** on Home adds our spellbook icon for quick access to settings. It uses bundled LibDBIcon and LibDataBroker so standard minimap collectors can recognize it; no separate library installation is needed. It is on by default. Click to open or close settings, and drag around the minimap to save its position.
 
-**Target on cast**, also on Home and off by default, selects the friendly unit you click when using a spell binding, including watcher casts. It changes your current target. Known out-of-range casts blocked by the addon do not target; a cast rejected by the game in combat can still select the unit. Changes to casting behavior made during combat apply after combat.
+**Target on cast** in Advanced is off by default. It targets the friendly unit you click when using a spell binding, including watcher casts. Known out-of-range casts blocked by the addon leave your target alone. A cast rejected by the game in combat can still select the unit. Changes made during combat apply after combat.
 
 Clicks execute once on mouse-button press. Spells use an explicit mouseover target without a target/self fallback, followed by secure targeting-cursor cleanup. Known out-of-range heals are blocked before casting outside combat. In combat, the client validates the cast; addon aura and range decisions are not made in combat.
 
@@ -124,7 +138,7 @@ Binding edits made during combat apply after combat ends. Existing Blizzard clic
 
 ## Development
 
-Run `lua tests/runtime.lua` from the repository root using Lua 5.1 or newer. The tests also run with Fengari. They cover default and custom bindings, spell ranking by name, buff priority, range guards, combat write restrictions, cursor-cleanup macros, frame filtering, portrait restoration, menus, spell categories, settings and animation lifecycle.
+From the repository root, run `lua tests/runtime.lua` and `lua tests/indicators.lua` with Lua 5.1 or newer, or with Fengari. The scenarios cover binding and casting, watcher priority, tooltip replacement, settings, addon frame compatibility, custom layout editing, and glow behavior.
 
 These tests use a mocked WoW runtime. Secure execution and appearance must also be checked in the actual client. The druid setup has received in-game testing; other class presets still need class-specific validation.
 
@@ -134,7 +148,7 @@ These tests use a mocked WoW runtime. Secure execution and appearance must also 
 
 [MIT](LICENSE). Binding choices were inspired by HealBot Continued; the implementation is independent. Blizzard UI artwork is referenced from the game client and is not redistributed in this repository. This project is not affiliated with Blizzard Entertainment or HealBot Continued.
 
-**Keyboard hovercasting:** In Home, enable **Hovercast**, then open **Keyboard bindings**. Click the key field, press a key (with optional Shift/Ctrl/Alt), and choose a spell or action from the normal picker. Show all ranks also works for keyboard bindings. Keys temporarily override their normal action only while hovering a supported frame, including its health/mana bars. Moving away or hiding the frame restores normal bindings. Keyboard spells cast their assigned spell; automatic watcher priority remains on left click. Configuration changes made in combat apply after combat. Reset all bindings also clears keyboard shortcuts.
+**Keyboard hovercasting:** In Home, enable **Hovercast**, then open **Keyboard bindings**. Click the key field, press a key (with optional Shift/Ctrl/Alt), and choose a spell or action from the normal picker. Show all ranks also works for keyboard bindings. Keys temporarily override their normal action only while hovering a supported frame, including its health/mana bars. Moving away or hiding the frame restores normal bindings. Keyboard spells cast their assigned spell; automatic watcher priority remains on left click. Configuration changes made in combat apply after combat. Reset defaults on Home also clears keyboard shortcuts.
 
 **Buff recipients:** In Watchers, each buff has a targeting dropdown: **Everyone**, **Only me**, **Choose players…**, a class under **Class**, or a role or resource group. The **Role** submenu offers **Healers**, **Tanks**, and **DPS** based on WoW’s assigned group roles. Players with no assigned role do not match those filters. Casters covers mages, priests, shamans and warlocks. Melee covers warriors, rogues and paladins. Both groups offer an Include Druids option per buff. Mana, Rage and Energy follow the unit’s current resource. Click **Choose players…**, check yourself or any group members you want watched, then click **Use checked players** to save the list. Selections persist for that character across frames and groups. Self-only spells such as Inner Fire remain restricted to you. Manual spell bindings are unaffected.
 

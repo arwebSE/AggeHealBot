@@ -2,6 +2,7 @@ local _, A = ...
 local panel, picker, selected, selectedButton = nil, nil, 1, 1
 local optionsCanvas, optionsCategory
 local toolsPane
+local whatsNewPane
 local buffPane
 local recipientsPane
 local selectedHoverKey
@@ -53,7 +54,7 @@ local function Button(parent, value, width, x, y, fn)
         else self.label:SetTextColor(1, 0.95, 0.85) end
         if self.pulseSelection then
             if v and not self.glow then self.glow = A.CreateGlow(self, self, true) end
-            if self.glow then A.SetGlow(self.glow, selectionGold, v) end
+            if self.glow then A.SetGlow(self.glow, self.selectionColor or selectionGold, v) end
         end
     end
     function b:EnableSelectionGlow()
@@ -70,9 +71,59 @@ local function Button(parent, value, width, x, y, fn)
     b:SetScript("OnClick", fn)
     return b
 end
-local function AddWandMacroCopy(parent)
+A.CreateSettingsButton = Button
+function A.StyleSettingsAction(button, tone)
+    if tone == "save" then
+        button.fill:SetVertexColor(0.43, 0.75, 0.61)
+        button.selectionColor = {0.52, 1, 0.70}
+    elseif tone == "reset" then button.fill:SetVertexColor(0.76, 0.43, 0.41)
+    else button.fill:SetVertexColor(0.65, 0.65, 0.68) end
+end
+local function SectionRule(parent, width, x, y)
+    local rule = parent:CreateTexture(nil, "BORDER")
+    rule:SetPoint("TOPLEFT", x, y)
+    rule:SetSize(width, 1)
+    rule:SetColorTexture(0.65, 0.45, 0.2, 0.45)
+    return rule
+end
+local function AddDisabledHelp(control, parent, title, reason, extraWidth)
+    local hint = CreateFrame("Frame", nil, parent)
+    hint:SetPoint("TOPLEFT", control, "TOPLEFT")
+    hint:SetPoint("BOTTOMRIGHT", control, "BOTTOMRIGHT", extraWidth or 0, 0)
+    hint:SetFrameLevel(control:GetFrameLevel() + 1)
+    hint:EnableMouse(true)
+    hint:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(title, 1, 0.82, 0)
+        GameTooltip:AddLine(reason, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    local function Hide(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end
+    hint:SetScript("OnLeave", Hide)
+    hint:SetScript("OnHide", Hide)
+    hint:Hide()
+    control.disabledHelp = hint
+end
+function A.StyleSettingsWindow(frame, heading)
+    if frame.PortraitContainer then frame.PortraitContainer:Hide() end
+    if frame.NineSlice and NineSliceUtil then
+        NineSliceUtil.ApplyLayoutByName(frame.NineSlice, "ButtonFrameTemplateNoPortrait")
+    end
+    if frame.TitleContainer then
+        frame.TitleContainer:ClearAllPoints()
+        frame.TitleContainer:SetPoint("TOPLEFT", 18, -1)
+        frame.TitleContainer:SetPoint("TOPRIGHT", -24, -1)
+    end
+    local title = frame.TitleContainer and frame.TitleContainer.TitleText or frame.TitleText
+    title:SetText(heading)
+    if frame.Bg then
+        frame.Bg:SetTexture("Interface\\FrameGeneral\\UI-Background-Rock")
+        frame.Bg:SetVertexColor(0.65, 0.65, 0.65)
+    end
+end
+local function AddCopyPopup(parent, button, width, height, getText, edge)
     local popup = CreateFrame("Frame", nil, parent, "BackdropTemplate")
-    popup:SetSize(334, 94)
+    popup:SetSize(width, height)
     popup:SetFrameLevel(parent:GetFrameLevel() + 8)
     popup:EnableMouse(true)
     popup:SetBackdrop({bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12})
@@ -102,18 +153,19 @@ local function AddWandMacroCopy(parent)
     close:SetPoint("TOPRIGHT", -5, -5)
     close:SetScript("OnClick", function() popup:Hide() end)
 
-    local copy = Button(parent, "Copy wand macro", 152, 398, -252, function()
+    button:SetScript("OnClick", function()
         -- WoW protects direct clipboard writes. Focus and select for Ctrl+C.
         popup:Show()
-        edit:SetText(A.GetWandMacroText())
+        edit:SetText(getText())
         edit:SetFocus()
         edit:HighlightText()
     end)
-    popup:SetPoint("TOPLEFT", copy, "BOTTOMLEFT", 0, -5)
+    popup:SetPoint("TOP" .. edge, button, "BOTTOM" .. edge, 0, -5)
     popup:Hide()
-    copy.popup, popup.editBox = popup, edit
-    return copy
+    button.popup, popup.editBox = popup, edit
+    return button
 end
+A.AddCopyPopup = AddCopyPopup
 local function PriorityArrow(parent, direction, x, y, onClick)
     local button = CreateFrame("Button", nil, parent)
     button:SetSize(28, 28)
@@ -157,11 +209,15 @@ local function PriorityArrow(parent, direction, x, y, onClick)
     button:SetScript("OnClick", onClick)
     return button
 end
-local function PageTab(parent, label, x, onClick)
+local tabStart, tabStep = 24, 148
+local function PlacePageTab(tab, slot)
+    tab:SetPoint("TOPLEFT", tabStart + (slot - 1) * tabStep, -32)
+end
+local function PageTab(parent, label, slot, onClick)
     -- The talent window uses this shared tab art, rotated for a top edge.
     local tab = CreateFrame("Button", nil, parent, "TabSystemButtonArtTemplate")
-    tab:SetSize(150, 26)
-    tab:SetPoint("TOPLEFT", x, -32)
+    tab:SetSize(140, 26)
+    PlacePageTab(tab, slot)
     tab.isTabOnTop = true
     tab:SetTabHeight(26)
     tab:HandleRotation()
@@ -209,10 +265,10 @@ local function Value(binding)
     return A.actionLabels[binding.action] or binding.action
 end
 local function CanShowPaladin()
-    return A.GetPlayerClass() == "PALADIN" or AggeHealBotDB.showPaladinDebug
+    return A.GetPlayerClass() == "PALADIN" or AggeHealBotDB.showPaladinDebug == true
 end
 local function SelectPage(page)
-    if page == "paladin" and not CanShowPaladin() then page = "buffs" end
+    if page == "paladin" and not CanShowPaladin() then page = "advanced" end
     panel.activePage = page
     if page ~= "home" and panel.identifier then panel.identifier:Stop() end
     if panel.status then panel.status:SetShown(page ~= "buffs") end
@@ -221,9 +277,14 @@ local function SelectPage(page)
     if picker then picker:SetShown(page == "home") end
     if buffPane then buffPane:SetShown(page == "buffs") end
     if toolsPane then toolsPane:SetShown(page == "paladin") end
+    if whatsNewPane then whatsNewPane:SetShown(page == "whatsNew") end
     if recipientsPane then recipientsPane:SetShown(page == "recipients") end
-    local activeTab = (page == "paladin" or page == "recipients") and "buffs" or page
+    local activeTab = page == "recipients" and "buffs" or page
     for key, tab in pairs(panel.nav or {}) do tab:Select(key == activeTab) end
+end
+local function OpenWhatsNew()
+    if not whatsNewPane then whatsNewPane = A.CreateWhatsNewPage(panel) end
+    SelectPage("whatsNew")
 end
 local function Current(prefix, button)
     if type(button) == "string" then return A.GetHoverBinding(button) end
@@ -255,15 +316,32 @@ local function Update()
     panel.targetOnCast:SetChecked(AggeHealBotDB.targetOnCast)
     panel.showTooltip:SetChecked(AggeHealBotDB.showTooltip)
     panel.hovercast:SetChecked(AggeHealBotDB.hovercast)
-    panel.replaceTooltip:SetChecked(AggeHealBotDB.replaceBlizzardTooltip)
     panel.stopWanding:SetChecked(AggeHealBotDB.stopWanding)
-    panel.replaceTooltip:SetEnabled(AggeHealBotDB.showTooltip)
-    panel.replaceTooltip:SetAlpha(AggeHealBotDB.showTooltip and 1 or 0.45)
     panel.rightClickMenu:SetChecked(not AggeHealBotDB.rightClickMenu)
     panel.raidControls:SetChecked(AggeHealBotDB.hideRaidControls)
     panel.partyControls:SetChecked(AggeHealBotDB.hidePartyControls)
-    panel.paladinDebug:SetChecked(AggeHealBotDB.showPaladinDebug)
+    local customMode = A.IsCustomFrameMode()
+    local switchingMode = panel.pendingFrameMode ~= nil and panel.pendingFrameMode ~= customMode
+    panel.frameMode:GenerateMenu()
+    panel.applyFrameMode:SetShown(switchingMode)
+    panel.applyFrameMode:SetEnabled(not InCombatLockdown())
+    panel.applyFrameMode:Select(switchingMode)
+    panel.applyFrameMode.disabledHelp:SetShown(switchingMode and InCombatLockdown())
+    panel.done:SetText(switchingMode and "Cancel" or "Done")
+    panel.editCustomLayout:SetShown(customMode)
+    panel.editCustomLayout:SetEnabled(not InCombatLockdown())
+    panel.editCustomLayout.disabledHelp:SetShown(customMode and InCombatLockdown())
+    for _, control in ipairs(panel.blizzardControls) do
+        control:SetEnabled(not customMode)
+        control:SetAlpha(customMode and 0.45 or 1)
+        control.disabledHelp:SetShown(customMode)
+    end
     panel.fullReset:SetEnabled(not InCombatLockdown())
+    local showPaladin = CanShowPaladin()
+    panel.paladinDebug:SetChecked(AggeHealBotDB.showPaladinDebug)
+    panel.nav.paladin:SetShown(showPaladin)
+    PlacePageTab(panel.nav.advanced, showPaladin and 4 or 3)
+    PlacePageTab(panel.nav.whatsNew, showPaladin and 5 or 4)
     SelectPage(panel.activePage or "home")
     for i, tab in ipairs(panel.tabs) do tab:Select(i == selected) end
     for i, row in ipairs(panel.rows) do
@@ -297,7 +375,11 @@ local function Update()
     panel.mouse:SetSize(315, 264 + extraHeight)
     panel.divider:SetSize(1, 491)
     if panel.embeddedHost and FitEditor then FitEditor(panel.embeddedHost) end
-    panel.status:SetText(InCombatLockdown() and "|cffffcc66Saved. Changes apply after combat.|r" or "Saved automatically for this character.")
+    if switchingMode then
+        panel.status:SetText(InCombatLockdown() and "Save the frame mode after combat." or "Saving the frame mode reloads the UI.")
+    else
+        panel.status:SetText(InCombatLockdown() and "|cffffcc66Saved. Changes apply after combat.|r" or "Saved automatically for this character.")
+    end
     if picker then
         picker.showUnlearned:SetChecked(AggeHealBotDB.showUnlearned)
         picker.showAllRanks:SetChecked(AggeHealBotDB.showAllRanks)
@@ -317,8 +399,8 @@ OpenPicker = function(button)
     else selectedButton = button; selectedHoverKey = nil; panel.hoverEditor = false end
     if not picker then
         -- Inline browser, not a second window covering the bindings.
-        picker = CreateFrame("Frame", "AggeHealBotSpellPicker", panel.home)
-        picker:SetSize(390, 479)
+        picker = CreateFrame("Frame", "AggeHealBotSpellPicker", panel.bindings)
+        picker:SetSize(390, 454)
         picker:SetPoint("TOPLEFT", 365, -98)
         picker.heading = Text(picker, "", 0, 0)
         picker.heading:SetWidth(384)
@@ -374,14 +456,14 @@ OpenPicker = function(button)
         end
         picker.rows = {}
         for i = 1, 9 do
-            local row = Button(picker, "", 384, 0, -132 - (i - 1) * 31, function(self)
+            local row = Button(picker, "", 384, 0, -132 - (i - 1) * 28, function(self)
                 local choice = self.choice
                 if choice and picker:Save(choice.action, choice.spell, choice.spellID, choice.rank) then
                     Update()
                     picker:Render()
                 end
             end)
-            row:SetSize(384, 29)
+            row:SetSize(384, 27)
             row.fill:SetAtlas("UI-Character-Info-Line-Bounce")
             row.fill:SetVertexColor(0.55, 0.57, 0.62)
             row.icon = row:CreateTexture(nil, "ARTWORK")
@@ -412,20 +494,21 @@ OpenPicker = function(button)
             picker.rows[i] = row
         end
         picker.empty = Text(picker, "No matching spells.", 12, -153)
-        picker.pageText = Text(picker, "", 166, -426, "GameFontHighlightSmall")
+        picker.pageText = Text(picker, "", 166, -398, "GameFontHighlightSmall")
         local function Page(delta)
             picker.page = math.max(1, math.min(picker.pages, picker.page + delta))
             picker:Render()
         end
-        Button(picker, "< Previous", 98, 0, -419, function() Page(-1) end)
-        Button(picker, "Next >", 98, 286, -419, function() Page(1) end)
+        Button(picker, "< Previous", 98, 0, -391, function() Page(-1) end)
+        Button(picker, "Next >", 98, 286, -391, function() Page(1) end)
         local function Assign(action)
             picker:Save(action)
             Update()
             picker:Render()
         end
-        picker.reset = Button(picker, "Reset this click", 186, 0, -453, function() Assign("default") end)
-        picker.disable = Button(picker, "Disable this click", 186, 198, -453, function() Assign("none") end)
+        picker.reset = Button(picker, "Reset this click", 186, 0, -427, function() Assign("default") end)
+        picker.disable = Button(picker, "Disable this click", 186, 198, -427, function() Assign("none") end)
+        A.StyleSettingsAction(picker.reset, "reset")
         function picker:Save(action, spell, spellID, rank)
             if type(self.button) == "string" then return A.SaveHoverBinding(self.button, action, spell, spellID, rank) end
             return A.SaveBinding(self.prefix, self.button, action, spell, spellID, rank)
@@ -459,6 +542,8 @@ OpenPicker = function(button)
             self.pages = math.max(1, math.ceil(#filtered / 9))
             self.page = math.min(self.page, self.pages)
             local current = Current(self.prefix, self.button)
+            local keyboard = type(self.button) == "string"
+            self.reset:SetShown(keyboard or (self.button ~= nil and AggeHealBotDB.bindings[self.prefix .. self.button] ~= nil))
             for i, row in ipairs(self.rows) do
                 row.choice = filtered[(self.page - 1) * 9 + i]
                 if GameTooltip:IsOwned(row) then GameTooltip:Hide() end
@@ -506,13 +591,11 @@ end
 local function OpenBlessings()
     if not CanShowPaladin() then return end
     SelectPage("paladin")
-    if picker then picker:Hide() end
     if not toolsPane then
         toolsPane = CreateFrame("Frame", "AggeHealBotTools", panel)
         toolsPane:SetSize(732, 451)
         toolsPane:SetPoint("TOPLEFT", 24, -78)
         toolsPane.heading = Text(toolsPane, "", 0, 0)
-        Button(toolsPane, "Back to Watchers", 145, 587, -1, function() OpenBuffs() end)
         toolsPane.description = Text(toolsPane, "", 0, -33, "GameFontHighlightSmall")
         toolsPane.description:SetWidth(720)
         toolsPane.description:SetWordWrap(true)
@@ -659,14 +742,13 @@ OpenBuffs = function()
         buffPane:SetSize(732, 451)
         buffPane:SetPoint("TOPLEFT", 24, -78)
         Text(buffPane, "Buffs, cures & resurrection", 0, 0)
-        buffPane.blessings = Button(buffPane, "Paladin blessings", 145, 587, -1, OpenBlessings)
         local description = Text(buffPane, "Choose watched spells and their priority. This controls out-of-combat left click; combat cure alerts use your cure order.", 0, -30, "GameFontHighlightSmall")
         description:SetWidth(720)
         description:SetWordWrap(true)
         Text(buffPane, "Watcher priority", 0, -67, "GameFontHighlightSmall")
         buffPane.order = CreateFrame("DropdownButton", nil, buffPane, "WowStyle1DropdownTemplate")
         buffPane.order:SetSize(250, 24)
-        buffPane.order:SetPoint("TOPLEFT", 128, -60)
+        buffPane.order:SetPoint("TOPLEFT", 124, -60)
         buffPane.order:SetDefaultText("Cures first (default)")
         buffPane.order:SetupMenu(function(_, root)
             for _, choice in ipairs({{"cures", "Cures first (default)"}, {"buffs", "Buffs first"}}) do
@@ -675,8 +757,9 @@ OpenBuffs = function()
                 end, function(value) A.SetOption("buffsBeforeCures", value == "buffs"); buffPane:Render() end, choice[1])
             end
         end)
-        buffPane.buffHeading = Text(buffPane, "Buffs", 0, -108)
-        buffPane.cureHeading = Text(buffPane, "Cures", 380, -108)
+        SectionRule(buffPane, 732, 0, -96)
+        buffPane.buffHeading = Text(buffPane, "Buffs", 0, -110)
+        buffPane.cureHeading = Text(buffPane, "Cures", 380, -110)
         buffPane.buffHeading:SetTextColor(0.5, 0.75, 1)
         buffPane.cureHeading:SetTextColor(1, 0.5, 0.4)
         buffPane.rows, buffPane.cureRows = {}, {}
@@ -689,9 +772,11 @@ OpenBuffs = function()
         buffPane.message:SetWidth(720)
         buffPane.message:SetWordWrap(true)
         buffPane.defaults = Button(buffPane, "Reset watcher settings", 210, 0, 0, function() A.ResetWatchers(); buffPane:Render() end)
+        A.StyleSettingsAction(buffPane.defaults, "reset")
         buffPane.defaults:ClearAllPoints()
         buffPane.defaults:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 24, 13)
         buffPane.resHeading = Text(buffPane, "Resurrection", 0, -365)
+        buffPane.resRule = SectionRule(buffPane, 732, 0, -351)
         buffPane.resHeading:SetTextColor(0.65, 0.85, 1)
         local function ResCheck(key, label, x, description, y)
             local check = CreateFrame("CheckButton", nil, buffPane, "UICheckButtonTemplate")
@@ -709,23 +794,27 @@ OpenBuffs = function()
             check:SetScript("OnLeave", function(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
             return check
         end
-        buffPane.combatCures = ResCheck("combatCures", "Cure in combat", 530,
-            "Show cure alerts during combat when debuff data is readable. Requires Cure watcher. The tooltip shows your assigned cure binding. Automatic left-click cure priority runs outside combat. On by default.", -100)
+        buffPane.combatCures = ResCheck("combatCures", "Cure in combat", 380,
+            "Show cure alerts during combat when debuff data is readable. Requires Cure watcher. The tooltip shows your assigned cure binding. Automatic left-click cure priority runs outside combat. On by default.", -132)
         buffPane.combatCures:SetHitRectInsets(0, -110, 0, 0)
         panel.combatCures = buffPane.combatCures
-        buffPane.watchPets = ResCheck("watchPets", "Cure pets", 480,
-            "Include friendly pets in cure watching. Pet click-healing works with this off. On by default.", -60)
+        buffPane.watchPets = ResCheck("watchPets", "Cure pets", 555,
+            "Include friendly pets in cure watching. Pet click-healing works with this off. Off by default.", -132)
         buffPane.watchPets:SetHitRectInsets(0, -80, 0, 0)
-        buffPane.modifierWatchers = ResCheck("watcherModifiers", "Use buff bindings", 72,
-            "Keep watcher icons and glows visible while holding Shift, Ctrl or Alt. If a missing buff already has a binding, the reminder shows that shortcut and leaves your left-click spell in place. Off by default.", -100)
+        buffPane.modifierWatchers = ResCheck("watcherModifiers", "Use buff bindings", 0,
+            "Keep watcher icons and glows visible while holding Shift, Ctrl or Alt. If a missing buff already has a binding, the reminder shows that shortcut and leaves your left-click spell in place. Off by default.", -132)
         buffPane.modifierWatchers:SetHitRectInsets(0, -130, 0, 0)
-        buffPane.buffPets = ResCheck("buffPets", "Buff pets", 244,
-            "Watch pet-compatible buffs such as Thorns on friendly pets. Requires Buff watcher. Player recipient filters apply separately. Off by default.", -100)
+        buffPane.buffPets = ResCheck("buffPets", "Buff pets", 175,
+            "Watch pet-compatible buffs such as Thorns on friendly pets. Requires Buff watcher. Player recipient filters apply separately. Off by default.", -132)
         buffPane.buffPets:SetHitRectInsets(0, -75, 0, 0)
         buffPane.resurrection = ResCheck("resurrectionWatch", "Resurrection watcher", 0,
             "Offer a learned reagent-free resurrection on dead friendly players outside combat. Resurrection takes priority over cures and buffs. On by default. Turning this off also disables combat resurrection watching; manual bindings still work.")
         buffPane.combatRes = ResCheck("combatResurrection", "Combat resurrection", 380,
             "Include learned combat resurrection spells. These may consume reagents. Requires Resurrection watcher. Off by default.")
+        AddDisabledHelp(buffPane.combatCures, buffPane, "Cure in combat", "Enable Cure watcher on Home to use this option.", 110)
+        AddDisabledHelp(buffPane.watchPets, buffPane, "Cure pets", "Enable Cure watcher on Home to use this option.", 80)
+        AddDisabledHelp(buffPane.buffPets, buffPane, "Buff pets", "Enable Buff watcher on Home to use this option.", 75)
+        AddDisabledHelp(buffPane.combatRes, buffPane, "Combat resurrection", "Enable Resurrection watcher to use this option.", 185)
         buffPane.resSpells = {}
         for index, x in ipairs({0, 380}) do
             local row = CreateFrame("Frame", nil, buffPane)
@@ -760,7 +849,7 @@ OpenBuffs = function()
                 if not row then
                     row = CreateFrame("Frame", nil, buffPane)
                     row:SetSize(352, 44)
-                    row:SetPoint("TOPLEFT", x, -138 - (index - 1) * 48)
+                    row:SetPoint("TOPLEFT", x, -164 - (index - 1) * 44)
                     local fill = row:CreateTexture(nil, "BACKGROUND")
                     fill:SetAllPoints()
                     fill:SetAtlas("UI-Character-Info-Line-Bounce")
@@ -879,27 +968,27 @@ OpenBuffs = function()
         end
         function buffPane:Render()
             local isPaladin = A.GetPlayerClass() == "PALADIN"
-            self.blessings:SetShown(CanShowPaladin())
-            self.blessings:SetText(isPaladin and "Choose blessings by class" or "Paladin blessings")
-            self.blessings:SetSize(isPaladin and 205 or 145, 27)
-            self.blessings:ClearAllPoints()
-            self.blessings:SetPoint("TOPLEFT", isPaladin and 0 or 587, isPaladin and -145 or -1)
             self.modifierWatchers:SetChecked(AggeHealBotDB.watcherModifiers)
-            self.modifierWatchers:ClearAllPoints()
-            self.modifierWatchers:SetPoint("TOPLEFT", isPaladin and 102 or 72, -100)
             self.buffPets:SetChecked(AggeHealBotDB.buffPets)
             self.buffPets:SetShown(not isPaladin)
             self.buffPets:SetEnabled(AggeHealBotDB.smartBuffs)
             self.buffPets:SetAlpha(AggeHealBotDB.smartBuffs and 1 or 0.45)
+            self.buffPets.disabledHelp:SetShown(not isPaladin and not AggeHealBotDB.smartBuffs)
             self.watchPets:SetChecked(AggeHealBotDB.watchPets)
+            self.watchPets:SetEnabled(AggeHealBotDB.cureWatch)
+            self.watchPets:SetAlpha(AggeHealBotDB.cureWatch and 1 or 0.45)
+            self.watchPets.disabledHelp:SetShown(not AggeHealBotDB.cureWatch)
             self.combatCures:SetChecked(AggeHealBotDB.combatCures)
             self.combatCures:SetEnabled(AggeHealBotDB.cureWatch)
             self.combatCures:SetAlpha(AggeHealBotDB.cureWatch and 1 or 0.45)
+            self.combatCures.disabledHelp:SetShown(not AggeHealBotDB.cureWatch)
             local buffs, cures = A.GetBuffWatchList(), A.GetCureWatchList()
             RenderList("buffs", self.rows, 0, buffs)
             RenderList("cures", self.cureRows, 380, cures)
             -- Follow the longer column rather than reserving empty spell rows.
-            local resY = 138 + math.max(#buffs, #cures, 1) * 48 + 22
+            local resY = 164 + math.max(#buffs, #cures, 1) * 44 + 24
+            self.resRule:ClearAllPoints()
+            self.resRule:SetPoint("TOPLEFT", self, "TOPLEFT", 0, -resY + 13)
             self.resHeading:ClearAllPoints()
             self.resHeading:SetPoint("TOPLEFT", 0, -resY)
             for index, check in ipairs({self.resurrection, self.combatRes}) do
@@ -914,7 +1003,7 @@ OpenBuffs = function()
             self.cureHeading:SetText(AggeHealBotDB.cureWatch and "Cures" or "Cures (off)")
             self.cureHeading:SetAlpha(AggeHealBotDB.cureWatch and 1 or 0.4)
             self.empty:ClearAllPoints()
-            self.empty:SetPoint("TOPLEFT", 0, isPaladin and -182 or -148)
+            self.empty:SetPoint("TOPLEFT", 0, -169)
             if isPaladin then
                 self.empty:SetText("Choose which blessing to watch for each class.")
             else
@@ -924,6 +1013,7 @@ OpenBuffs = function()
             self.combatRes:SetChecked(AggeHealBotDB.combatResurrection)
             self.combatRes:SetEnabled(AggeHealBotDB.resurrectionWatch)
             self.combatRes:SetAlpha(AggeHealBotDB.resurrectionWatch and 1 or 0.45)
+            self.combatRes.disabledHelp:SetShown(not AggeHealBotDB.resurrectionWatch)
             for index, row in ipairs(self.resSpells) do
                 local name, icon, learned = A.GetResurrectionSpell(index == 2)
                 row:SetShown(name ~= nil)
@@ -988,16 +1078,7 @@ function A.ShowOptions(host)
         panel = CreateFrame("Frame", "AggeHealBotSettings", UIParent, "PortraitFrameTemplate")
         local close = panel.CloseButton or _G.AggeHealBotSettingsCloseButton
         if close then close:SetScript("OnClick", A.CloseOptions) end
-        -- Use the same frame art as Forever's character window, without a portrait.
-        if panel.PortraitContainer then panel.PortraitContainer:Hide() end
-        if panel.NineSlice and NineSliceUtil then
-            NineSliceUtil.ApplyLayoutByName(panel.NineSlice, "ButtonFrameTemplateNoPortrait")
-        end
-        if panel.TitleContainer then
-            panel.TitleContainer:ClearAllPoints()
-            panel.TitleContainer:SetPoint("TOPLEFT", 18, -1)
-            panel.TitleContainer:SetPoint("TOPRIGHT", -24, -1)
-        end
+        A.StyleSettingsWindow(panel, "AggeHealBot")
         local resetY = 582
         panel:SetSize(780, resetY + 98)
         panel:SetPoint("CENTER")
@@ -1011,30 +1092,46 @@ function A.ShowOptions(host)
         panel:RegisterForDrag("LeftButton")
         panel:SetScript("OnDragStart", function(self) if not self.embeddedHost then self:StartMoving() end end)
         panel:SetScript("OnDragStop", panel.StopMovingOrSizing)
-        local title = panel.TitleContainer and panel.TitleContainer.TitleText or panel.TitleText
-        title:SetText("AggeHealBot")
-        if panel.Bg then
-            panel.Bg:SetTexture("Interface\\FrameGeneral\\UI-Background-Rock")
-            panel.Bg:SetVertexColor(0.65, 0.65, 0.65)
-        end
         tinsert(UISpecialFrames, "AggeHealBotSettings")
         panel.home = CreateFrame("Frame", nil, panel)
         panel.home:SetSize(780, 648)
         panel.home:SetPoint("TOPLEFT", 0, -32)
+        panel.bindings = CreateFrame("Frame", nil, panel.home)
+        panel.bindings:SetSize(780, 612)
+        panel.bindings:SetPoint("TOPLEFT", panel.home, "TOPLEFT", 0, 0)
         panel.advanced = CreateFrame("Frame", nil, panel)
         panel.advanced:SetSize(780, 648)
         panel.advanced:SetPoint("TOPLEFT", 0, -32)
-        Text(panel.advanced, "Frames", 24, -45)
-        Text(panel.advanced, "Choose which Blizzard frames use your click bindings and watchers.", 24, -72, "GameFontHighlightSmall")
-        Text(panel.advanced, "Interaction", 24, -196)
-        Text(panel.advanced, "Blizzard controls", 24, -286)
-        Text(panel.advanced, "Debug", 24, -376)
+        Text(panel.advanced, "Frame integration", 24, -51)
+        Text(panel.home, "Mode", 25, -49, "GameFontHighlightSmall")
+        panel.frameMode = CreateFrame("DropdownButton", nil, panel.home, "WowStyle1DropdownTemplate")
+        panel.frameMode:SetPoint("TOPLEFT", 69, -40)
+        panel.frameMode:SetSize(162, 26)
+        panel.frameMode:SetupMenu(function(_, root)
+            for _, mode in ipairs({{"Blizzard frames", false}, {"Custom frames", true}}) do
+                root:CreateRadio(mode[1], function(custom)
+                    local choice = panel.pendingFrameMode
+                    if choice == nil then choice = A.IsCustomFrameMode() end
+                    return choice == custom
+                end, function(custom) panel.pendingFrameMode = custom; Update() end, mode[2])
+            end
+        end)
+        panel.editCustomLayout = Button(panel.advanced, "Edit custom layout", 153, 607, -47, function()
+            if A.OpenCustomLayoutEditor() then A.CloseOptions() end
+        end)
+        AddDisabledHelp(panel.editCustomLayout, panel.advanced, "Edit custom layout", "Available after combat ends.")
+        for _, line in ipairs({-145, -253, -355, -429}) do SectionRule(panel.advanced, 732, 24, line) end
+        Text(panel.advanced, "Interaction", 24, -158)
+        Text(panel.advanced, "Wanding", 24, -267)
+        Text(panel.advanced, "Blizzard controls", 24, -370)
+        Text(panel.advanced, "Debug", 24, -444)
         panel.advancedReset = Button(panel.advanced, "Reset advanced settings", 210, 0, 0, function()
             A.ResetAdvancedOptions()
             Update()
         end)
         panel.advancedReset:ClearAllPoints()
         panel.advancedReset:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 24, 13)
+        A.StyleSettingsAction(panel.advancedReset, "reset")
         local resetDialog = "AGGEHEALBOT_RESET_EVERYTHING"
         StaticPopupDialogs[resetDialog] = {
             text = "Reset all AggeHealBot settings and bindings for this character? This also resets watchers and the minimap icon position, then reloads the UI.",
@@ -1055,20 +1152,22 @@ function A.ShowOptions(host)
         end)
         panel.fullReset:ClearAllPoints()
         panel.fullReset:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 244, 13)
+        A.StyleSettingsAction(panel.fullReset, "reset")
         panel.nav = {}
-        for index, entry in ipairs({{"home", "Home"}, {"buffs", "Watchers"}, {"advanced", "Advanced"}}) do
-            local key = entry[1]
-            local tab = PageTab(panel, entry[2], 24 + (index - 1) * 162, function()
-                if key == "home" then OpenPicker(selectedButton)
-                elseif key == "buffs" then OpenBuffs()
-                else SelectPage("advanced") end
-            end)
-            panel.nav[key] = tab
+        local pages = {
+            {"home", "Home", function() OpenPicker(selectedButton) end},
+            {"buffs", "Watchers", OpenBuffs},
+            {"paladin", "Paladin", OpenBlessings},
+            {"advanced", "Advanced", function() SelectPage("advanced") end},
+            {"whatsNew", "What's New", OpenWhatsNew},
+        }
+        for index, entry in ipairs(pages) do
+            panel.nav[entry[1]] = PageTab(panel, entry[2], index, entry[3])
         end
-        local divider = panel.home:CreateTexture(nil, "BACKGROUND")
+        local divider = panel.bindings:CreateTexture(nil, "BACKGROUND")
         panel.divider = divider
         divider:SetColorTexture(0.65, 0.45, 0.2, 0.45)
-        divider:SetSize(1, resetY - 32)
+        divider:SetSize(1, resetY - 96)
         divider:SetPoint("TOPLEFT", 349, -98)
         local function Check(key, label, x, y, description, inverted, parent)
             local check = CreateFrame("CheckButton", nil, parent or panel.home, "UICheckButtonTemplate")
@@ -1102,33 +1201,42 @@ function A.ShowOptions(host)
             "Prioritize missing class buffs and known rank upgrades on plain left-click outside combat. Below 90% health, your assigned heal takes priority over buffs. The icon and glow show the next buff; an unavailable spell is dimmed.")
         panel.cures = Check("cureWatch", "Cure watcher", 182, -37,
             "Prioritize a learned cure on plain left-click when a removable debuff is present. Runs outside combat while aura data is readable.")
-        panel.player = Check("playerFrame", "Player frame", 18, -96,
-            "Enable click healing and watch indicators on your own portrait. Shift + middle-click opens the AggeHealBot menu by default; all modifier bindings can be changed on Home.", false, panel.advanced)
-        panel.target = Check("targetFrame", "Target frame", 398, -96,
-            "Enable click healing, hover tooltips and watch indicators on the stock friendly target frame. Target of target has its own setting. All bindings can be changed on Home.", false, panel.advanced)
-        panel.targetOfTarget = Check("targetOfTargetFrame", "Target of target", 398, -132,
-            "Enable click healing, unit menus, hover tooltips and player-only watchers on the friendly target-of-target frame, independently of Target frame. On by default.", false, panel.advanced)
-        panel.focus = Check("focusFrame", "Focus frame", 18, -132,
-            "Enable the same click bindings, hover tooltip and player-only watchers on your friendly focus frame. Enemy focus interactions stay unchanged. On by default.", false, panel.advanced)
-        panel.targetOnCast = Check("targetOnCast", "Target on cast", 182, -73,
-            "Select the friendly unit you click when using a spell binding, including buff, cure and resurrection clicks. Off by default. This changes your current target; failed casts in combat can still select the clicked unit.")
+        panel.player = Check("playerFrame", "Player frame", 24, -75,
+            "Use AggeHealBot on your player frame. Shift + middle-click opens the settings by default.", false, panel.advanced)
+        panel.target = Check("targetFrame", "Target frame", 404, -75,
+            "Use AggeHealBot on the target frame. Target of target has its own setting.", false, panel.advanced)
+        panel.targetOfTarget = Check("targetOfTargetFrame", "Target of target", 404, -109,
+            "Use AggeHealBot on the target-of-target frame independently of the target frame.", false, panel.advanced)
+        panel.focus = Check("focusFrame", "Focus frame", 24, -109,
+            "Use AggeHealBot on the focus frame.", false, panel.advanced)
+        panel.targetOnCast = Check("targetOnCast", "Target on cast", 404, -182,
+            "Select the friendly unit you click when using a spell binding, including buff, cure and resurrection clicks. Off by default. This changes your current target; failed casts in combat can still select the clicked unit.", false, panel.advanced)
         panel.minimap = Check("showMinimap", "Minimap icon", 18, -73,
             "Show AggeHealBot's spellbook icon beside the minimap for quick access to settings. Drag it around the minimap to move it. On by default.")
-        panel.showTooltip = Check("showTooltip", "Show tooltip", 18, -109,
-            "Show AggeHealBot's spell bindings and watcher information when hovering a supported unit frame. Turn off to show only the normal unit tooltip. Click bindings and watchers still work. On by default.")
-        panel.rightClickMenu = Check("rightClickMenu", "Override rightclick", 18, -222,
+        panel.showTooltip = Check("showTooltip", "Replace tooltip", 24, -182,
+            "Use AggeHealBot's tooltip in the HUD tooltip area when hovering a supported frame showing a player. Turn off to show only Blizzard's tooltip. On by default.", false, panel.advanced)
+        panel.rightClickMenu = Check("rightClickMenu", "Override rightclick", 24, -216,
             "Use your assigned plain right-click binding instead of the native unit menu on player, target and focus frames. On by default. Turn this off to open the unit menu instead. Party and raid frames always use their assigned bindings; modifier bindings are unchanged.", true, panel.advanced)
-        panel.replaceTooltip = Check("replaceBlizzardTooltip", "Replace Blizzard tooltip", 398, -222,
-            "Hide the normal unit tooltip while AggeHealBot's tooltip is shown on a supported frame. When Show tooltip is off, the normal tooltip remains available. Requires Show tooltip. Off by default.", false, panel.advanced)
-        panel.stopWanding = Check("stopWanding", "Stop wanding first", 18, -252,
+        panel.stopWanding = Check("stopWanding", "Stop wanding first", 24, -291,
             "Enable this setting, click Copy wand macro and press Ctrl+C. Open /macro, create a new macro, paste the text and drag it onto your action bar. Bind it to your wand key. Use that macro or the Start wanding action to start Shoot. Your next spell binding stops the wand. Press again to cast. Changes apply after combat. Off by default.", false, panel.advanced)
-        panel.copyWandMacro = AddWandMacroCopy(panel.advanced)
-        panel.raidControls = Check("hideRaidControls", "Hide raid controls", 398, -312,
+        panel.copyWandMacro = AddCopyPopup(panel.advanced,
+            Button(panel.advanced, "Copy wand macro", 152, 195, -291), 334, 94, A.GetWandMacroText, "LEFT")
+        Text(panel.advanced, "Start Shoot with the copied macro or the Start wanding binding.", 24, -328, "GameFontHighlightSmall")
+        panel.raidControls = Check("hideRaidControls", "Hide raid controls", 404, -394,
             "Hide Blizzard's group-control side panel and tab while in a raid. Raid unit frames stay visible. On by default.", false, panel.advanced)
-        panel.partyControls = Check("hidePartyControls", "Hide party controls", 18, -312,
+        panel.partyControls = Check("hidePartyControls", "Hide party controls", 24, -394,
             "Hide Blizzard's group-control side panel and tab while outside a raid, including raid-style party frames. Party unit frames stay visible. On by default.", false, panel.advanced)
-        panel.paladinDebug = Check("showPaladinDebug", "Preview Paladin blessings", 18, -402,
-            "Show the Paladin blessings editor under Watchers on other classes for testing. Off by default.", false, panel.advanced)
+        panel.blizzardControls = {panel.player, panel.target, panel.focus, panel.targetOfTarget, panel.partyControls, panel.raidControls}
+        for _, control in ipairs({panel.player, panel.target, panel.focus, panel.targetOfTarget}) do
+            AddDisabledHelp(control, panel.advanced, "Blizzard frames only",
+                "Use Edit custom layout in Advanced to show or hide custom frame groups.", 124)
+        end
+        for _, control in ipairs({panel.partyControls, panel.raidControls}) do
+            AddDisabledHelp(control, panel.advanced, "Blizzard frames only",
+                "On the Home tab, choose Blizzard frames under Mode and save to use this setting.", 124)
+        end
+        panel.paladinDebug = Check("showPaladinDebug", "Preview Paladin tab", 24, -468,
+            "Show the Paladin tab on other classes for testing. Off by default.", false, panel.advanced)
         panel.hovercast = Check("hovercast", "Hovercast", 182, -109,
             "Cast with keyboard keys while hovering a supported unit frame. Configure keys with Keyboard bindings below. Keys temporarily override their normal action only over these frames. Off by default. Changes made during combat apply after combat.")
         -- Keep Home options in a single toolbar, above both binding columns.
@@ -1140,16 +1248,16 @@ function A.ShowOptions(host)
         rule:SetPoint("TOPLEFT", 18, -81)
         rule:SetSize(744, 1)
         rule:SetColorTexture(0.65, 0.45, 0.2, 0.45)
-        for index, check in ipairs({panel.buffs, panel.cures, panel.showTooltip, panel.minimap, panel.targetOnCast, panel.hovercast}) do
+        for index, check in ipairs({panel.buffs, panel.cures, panel.minimap, panel.hovercast}) do
             check:ClearAllPoints()
-            check:SetPoint("TOPLEFT", 18 + (index - 1) * 124, -37)
+            check:SetPoint("TOPLEFT", 242 + (index - 1) * 128, -37)
             check:SetHitRectInsets(0, -90, 2, 2)
         end
-        panel.modifierTitle = Text(panel.home, "MODIFIERS", 24, -137, "GameFontHighlightSmall")
-        panel.mouseTitle = Text(panel.home, "Mouse bindings", 24, -104)
-        panel.mouseMode = Button(panel.home, "Mouse bindings", 155, 24, -98, function() OpenPicker(selectedButton) end)
+        panel.modifierTitle = Text(panel.bindings, "MODIFIERS", 24, -137, "GameFontHighlightSmall")
+        panel.mouseTitle = Text(panel.bindings, "Mouse bindings", 24, -104)
+        panel.mouseMode = Button(panel.bindings, "Mouse bindings", 155, 24, -98, function() OpenPicker(selectedButton) end)
         panel.mouseMode:EnableSelectionGlow()
-        panel.bindingMode = Button(panel.home, "Keyboard bindings", 155, 184, -98, function()
+        panel.bindingMode = Button(panel.bindings, "Keyboard bindings", 155, 184, -98, function()
             if not AggeHealBotDB.hovercast then return end
             panel.hoverEditor = not panel.hoverEditor
             panel.identifier:Stop()
@@ -1159,19 +1267,19 @@ function A.ShowOptions(host)
             else OpenPicker(selectedButton) end
         end)
         panel.bindingMode:EnableSelectionGlow()
-        panel.hoverKeys = A.CreateHoverKeyEditor(panel.home, Button, Text, OpenPicker, Update)
+        panel.hoverKeys = A.CreateHoverKeyEditor(panel.bindings, Button, Text, OpenPicker, Update)
         panel.hoverKeys:ClearAllPoints()
         panel.hoverKeys:SetPoint("TOPLEFT", 24, -145)
         panel.tabs = {}
         local labels = {"None", "Shift", "Ctrl", "Alt", "Ctrl+Shift", "Alt+Shift", "Alt+Ctrl", "All 3"}
         for i, label in ipairs(labels) do
-            panel.tabs[i] = Button(panel.home, label, 75, 24 + ((i - 1) % 4) * 78, -157 - math.floor((i - 1) / 4) * 30, function()
+            panel.tabs[i] = Button(panel.bindings, label, 75, 24 + ((i - 1) % 4) * 78, -157 - math.floor((i - 1) / 4) * 30, function()
                 selected = i
                 OpenPicker(selectedButton)
             end)
             panel.tabs[i]:EnableSelectionGlow()
         end
-        panel.mouse = A.CreateMouseBindings(panel.home, OpenPicker, function(button, index)
+        panel.mouse = A.CreateMouseBindings(panel.bindings, OpenPicker, function(button, index)
             GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
             GameTooltip:SetText(A.modifiers[selected].label .. A.buttons[index], 1, 0.82, 0)
             GameTooltip:AddLine(Value(Current(A.modifiers[selected].prefix, index)), 1, 1, 1, true)
@@ -1189,9 +1297,9 @@ function A.ShowOptions(host)
             GameTooltip:Show()
         end)
         panel.identifier.identify:ClearAllPoints()
-        panel.identifier.identify:SetPoint("TOPLEFT", panel.home, "TOPLEFT", 24, -230)
+        panel.identifier.identify:SetPoint("TOPLEFT", panel.bindings, "TOPLEFT", 24, -230)
         panel.identifier.identify:SetSize(155, 27)
-        panel.addMouseButton = CreateFrame("DropdownButton", nil, panel.home, "WowStyle1DropdownTemplate")
+        panel.addMouseButton = CreateFrame("DropdownButton", nil, panel.bindings, "WowStyle1DropdownTemplate")
         panel.addMouseButton:SetPoint("TOPLEFT", 184, -230)
         panel.addMouseButton:SetSize(155, 27)
         panel.addMouseButton:SetDefaultText("Add button...")
@@ -1209,25 +1317,38 @@ function A.ShowOptions(host)
         for i, button in ipairs(panel.mouse.buttons) do
             panel.rows[i] = {button = button}
         end
-        panel.resetBindings = Button(panel.home, "Reset all bindings", 155, 0, 0, function()
-            A.ResetBindings()
+        panel.resetHome = Button(panel.home, "Reset defaults", 155, 0, 0, function()
+            panel.pendingFrameMode = A.ResetHomeOptions()
+            selected, selectedButton = 1, 1
             OpenPicker(selectedButton)
         end)
-        panel.resetBindings:ClearAllPoints()
-        panel.resetBindings:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 24, 13)
-        panel.resetSettings = Button(panel.home, "Reset settings", 155, 0, 0, function()
-            A.ResetOptions()
-            Update()
-        end)
-        panel.resetSettings:ClearAllPoints()
-        panel.resetSettings:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 184, 13)
-        panel.status = Text(panel, "", 24, -resetY - 66, "GameFontHighlightSmall")
-        panel.status:ClearAllPoints()
-        panel.status:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 24, 58)
+        panel.resetHome:ClearAllPoints()
+        panel.resetHome:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 24, 13)
+        A.StyleSettingsAction(panel.resetHome, "reset")
         panel.done = Button(panel, "Done", 100, 655, -resetY - 58, A.CloseOptions)
         panel.done:ClearAllPoints()
         panel.done:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -25, 13)
-        panel:SetScript("OnHide", function() panel.identifier:Stop(); if picker then picker:Hide() end; if toolsPane then toolsPane:Hide() end; if buffPane then buffPane:Hide() end end)
+        panel.status = Text(panel, "", 0, 0, "GameFontHighlightSmall")
+        panel.status:ClearAllPoints()
+        panel.status:SetPoint("BOTTOMRIGHT", panel.done, "TOPRIGHT", 0, 7)
+        panel.status:SetJustifyH("RIGHT")
+        panel.applyFrameMode = Button(panel, "Save", 100, 0, 0, function()
+            if InCombatLockdown() or panel.pendingFrameMode == nil then return end
+            A.SetOption("customFrames", panel.pendingFrameMode)
+            ReloadUI()
+        end)
+        panel.applyFrameMode:ClearAllPoints()
+        panel.applyFrameMode:SetPoint("RIGHT", panel.done, "LEFT", -10, 0)
+        A.StyleSettingsAction(panel.applyFrameMode, "save")
+        panel.applyFrameMode:EnableSelectionGlow()
+        AddDisabledHelp(panel.applyFrameMode, panel, "Save frame mode", "Available after combat ends.")
+        panel:SetScript("OnHide", function()
+            panel.pendingFrameMode = nil
+            panel.identifier:Stop()
+            if picker then picker:Hide() end
+            if toolsPane then toolsPane:Hide() end
+            if buffPane then buffPane:Hide() end
+        end)
         for _, event in ipairs({"PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "SPELLS_CHANGED"}) do panel:RegisterEvent(event) end
         panel:SetScript("OnEvent", Update)
     end

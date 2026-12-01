@@ -36,7 +36,7 @@ local function CreatePlayerGlow(host, portrait, health, mana, mirrored)
 
     -- Three horizontal slices preserve the portrait/level circles and panel
     -- corners while allowing the middle of the bar stack to stretch.
-    local arc = piece("PlayerGlowArc")
+    local arc = piece(mirrored and "TargetGlowArc" or "PlayerGlowArc")
     local middle = piece("PlayerGlowHorizontal")
     local cap = piece("PlayerGlowVertical")
     -- Let the UI resolve the bar's right edge. Its screen coordinates can be
@@ -209,14 +209,22 @@ function A.UpdateBuffIndicator(frame, spell, spellID, resurrection, problem)
         local petVisual, petArtwork
         if A.PetFrameArtwork then petVisual, petArtwork = A.PetFrameArtwork(frame) end
         local external = A.externalFrames and A.externalFrames[frame]
+        local custom = A.customUnits and A.customUnits[frame]
         local host = (petVisual or external or isPlayerFrame or isTargetFrame or isTargetOfTarget) and frame
             or frame.healthBar or frame.healthbar or frame.HealthBar or frame
-        view.background = frame:CreateTexture(nil, "OVERLAY", nil, 5)
+        local badgeHost = custom and frame.indicatorLayer or frame
+        view.background = badgeHost:CreateTexture(nil, "OVERLAY", nil, 5)
         view.background:SetColorTexture(0.04, 0.08, 0.04, 0.9)
-        view.background:SetSize(22, 22)
-        view.background:SetPoint("TOPLEFT", frame, "TOPRIGHT", 6, -2)
-        view.icon = frame:CreateTexture(nil, "OVERLAY", nil, 6)
-        view.icon:SetSize(20, 20)
+        local badgeSize = 22
+        if custom then
+            -- Fit the badge within the name row on each custom frame size.
+            badgeSize = frame.petArt and 8 or frame.secondaryArt and 9 or 11
+        end
+        view.background:SetSize(badgeSize, badgeSize)
+        if custom then view.background:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -3, -2)
+        else view.background:SetPoint("TOPLEFT", frame, "TOPRIGHT", 6, -2) end
+        view.icon = badgeHost:CreateTexture(nil, "OVERLAY", nil, 6)
+        view.icon:SetSize(badgeSize - 2, badgeSize - 2)
         view.icon:SetPoint("TOPLEFT", view.background, "TOPLEFT", 1, -1)
         view.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         local playerPortrait, playerHealth, playerMana
@@ -233,7 +241,8 @@ function A.UpdateBuffIndicator(frame, spell, spellID, resurrection, problem)
                 or (content and content.HealthBarsContainer and content.HealthBarsContainer.HealthBar)
             playerMana = visual.manabar or visual.manaBar or (content and content.ManaBar)
         end
-        view.glow = petArtwork and CreateNativeFrameGlow(frame, petVisual, petArtwork)
+        view.glow = custom and CreateGlow(badgeHost, frame, true)
+            or petArtwork and CreateNativeFrameGlow(frame, petVisual, petArtwork)
             or isTargetOfTarget and CreateNativeFrameGlow(frame, TargetFrameToT or (TargetFrame and TargetFrame.totFrame))
             or playerPortrait and playerHealth and playerMana
             and CreatePlayerGlow(host, playerPortrait, playerHealth, playerMana, isTargetFrame)

@@ -59,7 +59,6 @@ function A.DiscoverXPerl(register, restore, requestRefresh)
             A.xperlButtons[visual] = button
             A.externalFrames[button] = {visual = visual, kind = kind, option = option, fixedUnit = fixedUnit,
                 GetUnit = function() return Unit(visual) end,
-                tooltipAnchor = visual.statsFrame or visual,
                 hoverRegions = {visual.nameFrame, visual.statsFrame,
                     visual.statsFrame and visual.statsFrame.healthBar,
                     visual.statsFrame and visual.statsFrame.manaBar, visual.portraitFrame}}

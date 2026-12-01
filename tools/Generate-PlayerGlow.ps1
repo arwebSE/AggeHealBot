@@ -28,23 +28,31 @@ function Write-GlowTexture($Name, $Width, $Height, $Distance) {
     [IO.File]::WriteAllBytes((Join-Path $assetDirectory "$Name.tga"), $pixels)
 }
 
-Write-GlowTexture 'PlayerGlowArc' 256 256 {
-    param($u, $v)
-    # Padding surrounds the whole silhouette so the broad fade is not clipped.
-    $x = $u * 128 - 16
-    $y = $v * 144 - 8
-    # Keep the established top/left fit; lift the lower portrait contour.
-    $portraitY = ($y - 54.5) * 50 / 48.5
-    $circle = [Math]::Sqrt(($x - 56) * ($x - 56) + $portraitY * $portraitY) - 50
-    $level = [Math]::Sqrt(($x - 26) * ($x - 26) + ($y - 90.5) * ($y - 90.5)) - 23
-    # Smooth unions keep a consistent exterior stroke without internal rings
-    # where the level badge overlaps the portrait or the portrait meets bars.
-    $panel = [Math]::Max(56 - $x, [Math]::Max(22 - $y, $y - 96))
-    $join = [Math]::Max(2 - [Math]::Abs($circle - $level), 0)
-    $portrait = [Math]::Min($circle, $level) - $join * $join / 8
-    $join = [Math]::Max(2 - [Math]::Abs($portrait - $panel), 0)
-    [Math]::Abs([Math]::Min($portrait, $panel) - $join * $join / 8)
+function Write-PortraitGlow($Name, $LevelX, $LevelY, $LevelRadius) {
+    Write-GlowTexture $Name 256 256 {
+        param($u, $v)
+        # Padding surrounds the whole silhouette so the broad fade is not clipped.
+        $x = $u * 128 - 16
+        $y = $v * 144 - 8
+        # Keep the portrait and panel contours fixed while fitting the level badge.
+        $portraitY = ($y - 54.5) * 50 / 48.5
+        $circle = [Math]::Sqrt(($x - 56) * ($x - 56) + $portraitY * $portraitY) - 50
+        $level = [Math]::Sqrt(($x - $LevelX) * ($x - $LevelX) + ($y - $LevelY) * ($y - $LevelY)) - $LevelRadius
+        # Smooth unions keep a consistent exterior stroke without internal rings
+        # where the level badge overlaps the portrait or the portrait meets bars.
+        $panel = [Math]::Max(56 - $x, [Math]::Max(22 - $y, $y - 96))
+        $join = [Math]::Max(2 - [Math]::Abs($circle - $level), 0)
+        $portrait = [Math]::Min($circle, $level) - $join * $join / 8
+        $join = [Math]::Max(2 - [Math]::Abs($portrait - $panel), 0)
+        [Math]::Abs([Math]::Min($portrait, $panel) - $join * $join / 8)
+    }
 }
+
+# The mirrored target has a smaller portrait and a different portrait inset.
+# Position each badge against its own frame's artwork in the slice coordinates.
+Write-PortraitGlow 'PlayerGlowArc' 25 91.5 22
+Write-PortraitGlow 'TargetGlowArc' 22.5 94 22.5
+
 Write-GlowTexture 'PlayerGlowHorizontal' 8 256 {
     param($u, $v)
     $y = $v * 128 - 8

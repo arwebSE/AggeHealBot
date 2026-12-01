@@ -1,10 +1,11 @@
 ## Interface: 16001
 ## Title: AggeHealBot
-## Notes: Simple click healing on Blizzard party, raid and friendly target frames.
-## Author: Agge
-## Version: 1.2.4
+## Notes: Click healing and watchers on custom or Blizzard unit frames.
+## Author: ARWeb (Agge)
+## Version: 2.0.0
 ## IconTexture: Interface\AddOns\AggeHealBot\Media\Icon
 ## X-Curse-Project-ID: 1792878
+## SavedVariables: AggeHealBotAccountDB
 ## SavedVariablesPerCharacter: AggeHealBotDB
 ## OptionalDeps: XPerl
 
@@ -19,10 +20,14 @@ UnitDetails.lua
 PetFrames.lua
 Indicators.lua
 XPerl.lua
+CustomLayout.lua
+CustomFrames.lua
 Core.lua
 HoverCast.lua
 Minimap.lua
 MouseBindings.lua
 ButtonIdentify.lua
 HoverOptions.lua
+CustomLayoutEditor.lua
 Options.lua
+WhatsNew.lua
