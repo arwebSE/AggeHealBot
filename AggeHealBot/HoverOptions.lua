@@ -4,28 +4,34 @@ function A.CreateHoverKeyEditor(parent, makeButton, text, choose, changed)
     editor:SetPoint("TOPLEFT", 24, -178)
     editor:SetSize(315, 380)
     editor.page = 1
-    text(editor, "Click the field and press a key to add it.", 0, 0, "GameFontHighlightSmall")
+    local prompt = text(editor, "", 0, 0, "GameFontHighlightSmall")
     local input = CreateFrame("EditBox", nil, editor, "InputBoxTemplate")
     editor.input = input
     input:SetSize(299, 27)
     input:SetPoint("TOPLEFT", 8, -27)
     input:SetAutoFocus(false)
     input:SetMaxLetters(1)
-    input:SetScript("OnKeyDown", function(self, key)
+    local function Capture(self, key)
         if key == "ESCAPE" then self:ClearFocus(); return end
         if key == "LSHIFT" or key == "RSHIFT" or key == "LCTRL" or key == "RCTRL" or key == "LALT" or key == "RALT" then return end
         local full = (IsAltKeyDown() and "ALT-" or "") .. (IsControlKeyDown() and "CTRL-" or "")
             .. (IsShiftKeyDown() and "SHIFT-" or "") .. key
+        if not AggeHealBotDB.hovercast and not A.IsWheelKey(full) then return end
         if not A.IsHoverKey(full) then self:SetText("Unsupported key"); return end
         if not (AggeHealBotDB.hoverBindings or {})[full] then A.SaveHoverBinding(full, "none") end
         self:ClearFocus()
         self:SetText("")
         choose(full)
         changed()
+    end
+    input:SetScript("OnKeyDown", Capture)
+    input:EnableMouseWheel(true)
+    input:SetScript("OnMouseWheel", function(self, delta)
+        if self:HasFocus() and delta ~= 0 then Capture(self, delta > 0 and "MOUSEWHEELUP" or "MOUSEWHEELDOWN") end
     end)
     input:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     input:SetScript("OnTextChanged", function(self, user) if user then self:SetText("") end end)
-    editor.empty = text(editor, "No keys yet. Add one above, then choose a spell.", 0, -79, "GameFontHighlightSmall")
+    editor.empty = text(editor, "Choose a shortcut above, then assign a spell or action.", 0, -79, "GameFontHighlightSmall")
     editor.empty:SetWidth(310)
     editor.empty:SetWordWrap(true)
     editor.rows = {}
@@ -38,6 +44,8 @@ function A.CreateHoverKeyEditor(parent, makeButton, text, choose, changed)
     editor.previous = makeButton(editor, "<", 34, 0, -336, function() editor.page = editor.page - 1; changed() end)
     editor.next = makeButton(editor, ">", 34, 281, -336, function() editor.page = editor.page + 1; changed() end)
     function editor:Render(selected, value)
+        prompt:SetText(AggeHealBotDB.hovercast and "Click below, then press a key or scroll the wheel."
+            or "Click below, then scroll up or down.")
         local keys = A.GetHoverKeys()
         self.pages = math.max(1, math.ceil(#keys / 8))
         self.page = math.max(1, math.min(self.page, self.pages))
@@ -52,7 +60,7 @@ function A.CreateHoverKeyEditor(parent, makeButton, text, choose, changed)
         for index, row in ipairs(self.rows) do
             local key = keys[(self.page - 1) * 8 + index]
             row.key = key
-            if key then row:SetText(key .. "  —  " .. value(A.GetHoverBinding(key))) end
+            if key then row:SetText(A.HoverKeyLabel(key) .. "  —  " .. value(A.GetHoverBinding(key))) end
             row:Select(key ~= nil and key == selected)
             row:SetShown(key ~= nil)
         end

@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.1.0 — 2026-12-09
+
+- Bind scroll wheel up and down over unit frames, including modifiers, independently of keyboard Hovercast.
+- Watch Demon Armor, Demon Skin, and Shadow Ward on your own Warlock by default. Bind Unending Breath for friendly targets.
+- Bind consumables discovered in your bags under Home → Items, including scrolls, bandages, elixirs, and food. Toggle bag buff suggestions in Advanced.
+- Optionally watch equipped Jumper Cables as an out-of-combat resurrection fallback in Watchers.
+- Enable Well Fed and choose preferred food in Watchers. The watcher detects food from bag tooltips. Reorder cures, buffs, and Well Fed with the priority arrows. When Well Fed is next, left-click your own frame outside combat to eat.
+- Organize buff recipients by player, assigned role, class, play style, or power type. Skip specific roles per buff, such as tanks for Thorns.
+- Align the Home binding columns, improve the Watchers layout, and style wheel shortcuts like the other mouse inputs.
+
 ## 2.0.0 — 2026-12-01
 
 - Add **Custom frames** as an alternative to Blizzard frames under **Home → Mode**. Custom frames cover players, groups, pets, Target, ToT, Focus, and ToF and use your existing bindings and watchers.

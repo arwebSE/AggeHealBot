@@ -187,7 +187,7 @@ end
 
 -- Regions on the existing stock frame: no extra clickable frame intercepts heals.
 -- Texture visibility can change in combat without touching protected buttons.
-function A.UpdateBuffIndicator(frame, spell, spellID, resurrection, problem)
+function A.UpdateBuffIndicator(frame, spell, spellID, watchKind, problem)
     local view = indicators[frame]
     if not spell then
         if view then
@@ -249,10 +249,16 @@ function A.UpdateBuffIndicator(frame, spell, spellID, resurrection, problem)
             or CreateGlow(host, frame)
         indicators[frame] = view
     end
-    local info = C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(spellID or spell)
-    view.icon:SetTexture(info and info.iconID or 134400)
+    if watchKind == "food" or watchKind == "cables" then
+        local _, icon = A.ConsumableInfo(spellID)
+        view.icon:SetTexture(icon or (watchKind == "food" and 133906 or 134400))
+    else
+        local info = C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(spellID or spell)
+        view.icon:SetTexture(info and info.iconID or 134400)
+    end
     view.icon:SetAlpha(problem and 0.4 or 1)
-    local color = resurrection == "cure" and {1, 0.3, 0.25} or resurrection and {0.65, 0.95, 1} or colors[spellID] or fallbackColor
+    local color = watchKind == "food" and fallbackColor or watchKind == "cure" and {1, 0.3, 0.25}
+        or watchKind and {0.65, 0.95, 1} or colors[spellID] or fallbackColor
     view.background:SetColorTexture(color[1], color[2], color[3], 1)
     A.SetGlow(view.glow, color, not problem)
     if view.glow.badgeAnchor and view.glow.badgeOffsetY then

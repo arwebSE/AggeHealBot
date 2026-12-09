@@ -10,7 +10,7 @@ A.modifiers = {
     {label = "Alt + Ctrl + ", prefix = "alt-ctrl-"},
     {label = "Alt + Ctrl + Shift + ", prefix = "alt-ctrl-shift-"},
 }
-A.actionLabels = {spell = "Spell", target = "Target unit", assist = "Assist unit", togglemenu = "Unit menu", settings = "AggeHealBot settings", wand = "Start wanding", none = "Disabled"}
+A.actionLabels = {spell = "Spell", item = "Item", watch = "Watch buffs / target", target = "Target unit", assist = "Assist unit", togglemenu = "Unit menu", settings = "AggeHealBot settings", wand = "Start wanding", none = "Disabled"}
 A.spellCategories = {
     heals = {8936, 5185, 774, 18562, 50464, 33763, 408124, 48438, 408120, 740,
         2050, 2054, 2060, 2061, 139, 17, 596, 32546, 401937, 33076, 401859, 34861, 401946, 64843,
@@ -23,7 +23,8 @@ A.spellCategories = {
         1243, 21562, 14752, 27681, 976, 27683, 588, 10060, 6346,
         19740, 19742, 20217, 1038, 19977, 20911, 1022, 1044, 6940,
         324, 24398, 408510, 52127, 546, 131, 25782, 25916, 25894, 25918, 25898,
-        465, 7294, 19746, 19876, 19888, 19891, 498, 642, 1706, 5675, 17354, 8181, 8184, 10595},
+        465, 7294, 19746, 19876, 19888, 19891, 498, 642, 1706, 5675, 17354, 8181, 8184, 10595,
+        687, 706, 6229, 5697},
     utility = {437138, 1237948, 1237949, 1237950, 1237951, 50769, 20484, 2006, 7328, 2008, 212036, 212040, 212048,
         2010, 10880, 10881, 20770, 10322, 10324, 20772, 20773,
         20609, 20610, 20776, 20777, 20739, 20742, 20747, 20748,
@@ -35,6 +36,7 @@ A.spellCategories = {
 -- Spell IDs are name lookups only: casts use names, selecting the learned rank.
 -- Candidate lists prefer the first spell actually present in the spellbook.
 A.presets = {
+    WARLOCK = {{"Left", "", 1, "watch"}},
     DRUID = {
         {"Left", "", 1, {8936}},
         {"Right", "", 2, {5185}},
@@ -70,11 +72,14 @@ A.presets = {
 A.buffs = {
     DRUID = {{1126, 21849}, {467, petEligible = true}},
     PRIEST = {{1243, 21562}, {14752, 27681}, {976, 27683}, {588, selfOnly = true}},
+    WARLOCK = {{706, 687, selfOnly = true}, {6229, selfOnly = true}},
 }
 
 -- Ascending strength, not numeric spell-ID order. Group buffs share the
 -- strength of the matching single-target rank (Forever 1.60.1.70888).
 A.buffRanks = {
+    [706] = {ranks = {687, 696, 706, 1086, 11733, 11734, 11735}},
+    [6229] = {ranks = {6229, 11739, 11740, 28610}},
     [1126] = {ranks = {1126, 5232, 6756, 5234, 8907, 9884, 9885}, equivalents = {[21849] = 6, [21850] = 7}},
     [467] = {ranks = {467, 782, 1075, 8914, 9756, 9910}},
     [1243] = {ranks = {1243, 1244, 1245, 2791, 10937, 10938}, equivalents = {[21562] = 5, [21564] = 6}},
@@ -92,6 +97,7 @@ A.paladinBlessings = {
 -- Support spells for optional advance binding, verified in Forever's current
 -- class data. Offensive and racial spells are not added to this catalogue.
 A.classSpells = {
+    WARLOCK = {687, 706, 6229, 5697},
     DRUID = {5185, 774, 8936, 740, 408120, 1126, 21849, 467, 29166, 22812, 8946, 2782, 2893, 437138, 20484},
     PRIEST = {2050, 2054, 2060, 2061, 139, 17, 596, 402174, 401859, 724, 15430,
         1243, 21562, 14752, 27681, 976, 27683, 588, 1706, 527, 528, 552, 2006},

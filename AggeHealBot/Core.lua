@@ -21,17 +21,39 @@ local wandController, wandMacroButton, wandFrames, enemyWandBindings = nil, nil,
 local wandMacroButtonName = "AggeHealBotWandStart"
 local optionDefaults = {
     smartBuffs = true, cureWatch = true, combatCures = true,
-    combatResurrection = false, resurrectionWatch = true, showPaladinDebug = false,
+    combatResurrection = false, resurrectionWatch = true, jumperCableWatch = false, showPaladinDebug = false,
     playerFrame = true, targetFrame = true, targetOfTargetFrame = true, focusFrame = true,
     customFrames = false,
     rightClickMenu = false, hideRaidControls = true, hidePartyControls = true,
     showUnlearned = false,
     showAllRanks = false, showMinimap = true, targetOnCast = false,
-    showTooltip = true,
+    showTooltip = true, suggestConsumables = true, watchWellFed = false,
     stopWanding = false,
     watchPets = false, buffPets = false, hovercast = false,
     buffsBeforeCures = false, watcherModifiers = false,
 }
+local defaultWatcherOrder, legacyBuffsFirst = {"cures", "buffs", "food"}, {"buffs", "cures", "food"}
+function A.GetWatcherOrder()
+    return AggeHealBotDB.watcherOrder or (AggeHealBotDB.buffsBeforeCures and legacyBuffsFirst or defaultWatcherOrder)
+end
+function A.MoveWatcher(kind, direction)
+    if direction ~= -1 and direction ~= 1 then return false end
+    if kind == "food" and not AggeHealBotDB.watchWellFed then return false end
+    local order = A.GetWatcherOrder()
+    for index, value in ipairs(order) do
+        if value == kind then
+            local other = index + direction
+            if order[other] == "food" and not AggeHealBotDB.watchWellFed then other = other + direction end
+            if not order[other] then return false end
+            local updated = {order[1], order[2], order[3]}
+            updated[index], updated[other] = updated[other], updated[index]
+            AggeHealBotDB.watcherOrder = updated
+            Queue()
+            return true
+        end
+    end
+    return false
+end
 local function secret(v) return issecretvalue and issecretvalue(v) end
 local function ReadFlag(fn, ...)
     if not fn then return end
@@ -189,6 +211,7 @@ local function BuildBindings()
                 b.action = custom.action
                 local castName = name and custom.rank and (name .. "(" .. custom.rank .. ")") or name
                 b.spellID, b.rank = custom.spellID, custom.rank
+                b.itemID = custom.itemID
                 b.spell = custom.action == "spell" and name and IsLearned(name, custom.spellID, custom.rank ~= nil) and castName or nil
                 b.expected = custom.action == "spell" and castName or nil
             end
@@ -273,6 +296,14 @@ local function HelpfulAuras(unit)
         if key then evidence[key] = true end
     end
     return present, evidence, auras
+end
+function A.GetConsumableSuggestions()
+    local names, _, auras = HelpfulAuras("player")
+    if not names then return {} end
+    return A.SuggestConsumables(names, auras)
+end
+local function ItemBindingMacro(binding, frame)
+    return A.ConsumableMacro(binding.itemID, TargetUnit(frame) or "mouseover")
 end
 local function UnitKey(unit)
     local guid = UnitGUID(unit)
@@ -364,6 +395,12 @@ local function CureWatchDefaults()
     end
     return result
 end
+local function WatchEnabled(group, saved)
+    if saved and type(saved.disabled) == "table" and type(saved.disabled[group[1]]) == "boolean" then
+        return not saved.disabled[group[1]]
+    end
+    return not group.defaultOff
+end
 local function BuffWatchGroups(includeDisabled, kind)
     local defaults = kind == "cures" and CureWatchDefaults() or A.buffs[class] or {}
     local saved = AggeHealBotDB[kind == "cures" and "cureWatchRules" or "buffWatch"]
@@ -373,7 +410,7 @@ local function BuffWatchGroups(includeDisabled, kind)
     local function Add(id)
         if not byID[id] or seen[id] then return end
         seen[id] = true
-        if includeDisabled or not (saved and type(saved.disabled) == "table" and saved.disabled[id]) then
+        if includeDisabled or WatchEnabled(byID[id], saved) then
             result[#result + 1] = byID[id]
         end
     end
@@ -410,15 +447,22 @@ local function IsBuffTargetMode(mode)
 end
 local function BuffTargetAllowed(unit, group)
     local rule = BuffTargetRule(group[1])
-    if group.selfOnly or (rule and rule.mode == "self") then return ReadFlag(UnitIsUnit, unit, "player") == true end
+    if group.selfOnly then return ReadFlag(UnitIsUnit, unit, "player") == true end
+    local excluded = rule and rule.excludedRoles
+    local mode = rule and rule.mode
+    local role = roleGroups[mode]
+    local assigned
+    if role or (type(excluded) == "table" and next(excluded)) then
+        assigned = ReadFlag(UnitGroupRolesAssigned, unit)
+        if type(excluded) == "table" and excluded[assigned] then return false end
+    end
+    if mode == "self" then return ReadFlag(UnitIsUnit, unit, "player") == true end
     if rule and rule.mode == "selected" then
         local key = ReadFlag(UnitIsUnit, unit, "player") == true and "self" or ReadFlag(UnitGUID, unit)
         return type(key) == "string" and type(rule.players) == "table" and rule.players[key] ~= nil
     end
-    local mode = rule and rule.mode
     if not mode or mode == "everyone" then return true end
-    local role = roleGroups[mode]
-    if role then return ReadFlag(UnitGroupRolesAssigned, unit) == role end
+    if role then return assigned == role end
     local power = powerGroups[mode]
     if power then return ReadFlag(UnitPowerType, unit) == power end
     local ok, _, token = pcall(UnitClass, unit)
@@ -467,14 +511,14 @@ local function WatchAllowed(unit)
     if not unit then return false end
     return ReadFlag(UnitIsPlayer, unit) == true or (AggeHealBotDB.watchPets and A.IsPetUnit and A.IsPetUnit(unit)) or false
 end
-local function ResurrectionCandidate(unit, spell)
-    if not spell or not unit or unit == "player" or ReadFlag(UnitIsPlayer, unit) ~= true then return end
+local function CanResurrect(unit)
+    if not unit or unit == "player" or ReadFlag(UnitIsPlayer, unit) ~= true then return end
     if ReadFlag(UnitCanAssist, "player", unit) ~= true or ReadFlag(UnitIsUnit, unit, "player") == true
         or ReadFlag(UnitIsDeadOrGhost, "player") ~= false then return end
     if ReadFlag(UnitExists, unit) ~= true
         or ReadFlag(UnitIsConnected, unit) ~= true or ReadFlag(UnitIsDeadOrGhost, unit) ~= true then return end
     if UnitHasIncomingResurrection and ReadFlag(UnitHasIncomingResurrection, unit) ~= false then return end
-    return spell
+    return true
 end
 local function CureCandidate(unit, allowCombat)
     if not AggeHealBotDB.cureWatch or not unit or ReadFlag(UnitCanAssist, "player", unit) ~= true
@@ -525,8 +569,8 @@ local function HealOutOfRange(spell, unit)
     -- can return nil. The explicit-target macro still prevents a target cursor.
     return result == false or result == 0
 end
-local function SpellMacro(clause, unit)
-    local retarget = AggeHealBotDB.targetOnCast and ("\n/target [@" .. unit .. ",help]") or ""
+local function SpellMacro(clause, unit, combatOnly)
+    local retarget = AggeHealBotDB.targetOnCast and ("\n/target [" .. (combatOnly and "combat," or "") .. "@" .. unit .. ",help]") or ""
     return "/cast " .. clause .. "\n/stopspelltarget" .. retarget
 end
 local function LivingCastClause(spell, combatSpell, target)
@@ -663,7 +707,7 @@ function A.ConfigureEnemyWand(frame, enabled)
     end
     enemyWandBindings[frame] = next(keys) and keys or nil
 end
-local function TargetMacro(frame)
+local function TargetMacro(frame, combatOnly)
     -- Native UnitFrame click-binding routing can discard type="target" when
     -- no Blizzard interaction binding exists for this modifier/button. An
     -- explicit secure macro keeps targeting within our own saved bindings.
@@ -671,7 +715,7 @@ local function TargetMacro(frame)
     -- actual unit token so selecting someone never depends on spell range.
     local unit = frame == PlayerFrame and "player" or TargetUnit(frame) or Unit(frame)
     if not unit then return end
-    return "/target [@" .. unit .. ",exists]"
+    return "/target [" .. (combatOnly and "combat," or "") .. "@" .. unit .. ",exists]"
 end
 local function MenuButton(frame)
     local state = frames[frame]
@@ -745,6 +789,11 @@ function A.ConfigureHoverAction(button, frame, binding)
     elseif action == "wand" and canWand then
         button:SetAttribute("type", "macro")
         button:SetAttribute("*macrotext*", WandStartMacro())
+    elseif action == "item" then
+        local macro = ItemBindingMacro(binding, frame)
+        button:SetAttribute("type", macro and "macro" or "none")
+        button:SetAttribute("*macrotext*", macro)
+        return macro ~= nil
     elseif action == "settings" or action == "togglemenu" then
         button:SetAttribute("type", "click")
         button:SetAttribute("*clickbutton*", action == "settings" and A.settingsButton or MenuButton(frame))
@@ -776,10 +825,10 @@ local function FindBuffShortcut(frame, spell)
             return binding.label, binding.spell
         end
     end
-    if AggeHealBotDB.hovercast and A.GetHoverKeys then
+    if A.GetHoverKeys then
         for _, key in ipairs(A.GetHoverKeys()) do
             local binding = A.GetHoverBinding(key)
-            if binding.action == "spell" and Matches(binding) then return key, binding.spell end
+            if binding.action == "spell" and Matches(binding) then return A.HoverKeyLabel(key), binding.spell end
         end
     end
 end
@@ -992,20 +1041,29 @@ local function ShowFrameTooltip(frame)
     for _, b in ipairs(bindings) do
         if b.prefix == prefix and (b.button <= 5 or b.action ~= "none") then
             local action = BindingAction(frame, b)
-            local value = action == "spell" and (b.spell or b.expected) or A.actionLabels[action] or action
+            local value = action == "spell" and (b.spell or b.expected)
+                or action == "item" and A.ConsumableInfo(b.itemID) or A.actionLabels[action] or action
             if b.button == 1 and prefix == "" and not InCombatLockdown() then value = state.nextBuff or value end
             if b.button == 1 and prefix == "" and InCombatLockdown() and state.combatResActive then value = state.combatResSpell end
-            local problem = action == "spell" and b.spell and A.CastProblem(b.button == 1 and prefix == "" and state.nextBuff or b.spell, unit)
+            local watchedItem = b.button == 1 and prefix == "" and not InCombatLockdown()
+                and (state.watchKind == "food" or state.watchKind == "cables")
+            local problem = not watchedItem and action == "spell" and b.spell
+                and A.CastProblem(b.button == 1 and prefix == "" and state.nextBuff or b.spell, unit)
             if problem then value = value .. " |cffffb366(" .. problem .. ")|r" end
-            tooltip:AddDoubleLine(b.label, value .. (action == "spell" and not b.spell and " (not learned)" or ""), 1, 1, 1, 0.6, 0.9, 0.7)
+            tooltip:AddDoubleLine(b.label, value .. (not watchedItem and action == "spell" and not b.spell
+                and " (not learned)" or ""), 1, 1, 1, 0.6, 0.9, 0.7)
         end
     end
-    if AggeHealBotDB.hovercast and A.GetHoverKeys then
+    if A.GetHoverKeys then
         for _, key in ipairs(A.GetHoverKeys()) do
             local binding = A.GetHoverBinding(key)
             if binding.action ~= "none" then
-                local value = binding.spell or binding.expected or A.actionLabels[binding.action]
-                tooltip:AddDoubleLine(key, value .. (binding.action == "spell" and not binding.spell and " (not learned)" or ""), 1, 0.82, 0.35, 0.6, 0.9, 0.7)
+                local value = binding.spell or binding.expected or (binding.action == "item" and A.ConsumableInfo(binding.itemID))
+                    or A.actionLabels[binding.action]
+                local wheel = A.IsWheelKey(key)
+                tooltip:AddDoubleLine(A.HoverKeyLabel(key),
+                    value .. (binding.action == "spell" and not binding.spell and " (not learned)" or ""),
+                    1, wheel and 1 or 0.82, wheel and 1 or 0.35, 0.6, 0.9, 0.7)
             end
         end
     end
@@ -1093,7 +1151,8 @@ local function RefreshHint(frame)
     local reminder = state.boundBuff or state.nextBuff
     local spell = state.boundBuffSpell or reminder
     A.UpdateBuffIndicator(frame, WatcherVisible() and reminder or nil,
-        state.nextBuffID, state.watchKind, spell and A.CastProblem(spell, Unit(frame)))
+        state.nextBuffID, state.watchKind,
+        state.watchKind ~= "food" and state.watchKind ~= "cables" and spell and A.CastProblem(spell, Unit(frame)))
 end
 local function SetCombatResurrectionDriver(frame, condition)
     local state = frames[frame]
@@ -1155,7 +1214,7 @@ Apply = function(frame)
             if frames[self] and not InCombatLockdown() then
                 Apply(self)
                 local state = frames[self]
-                if button == "LeftButton" and state.nextBuff and not state.resurrection and not state.cure and not (IsModifierKeyDown and IsModifierKeyDown()) then
+                if button == "LeftButton" and state.nextBuff and not state.watchKind and not (IsModifierKeyDown and IsModifierKeyDown()) then
                     local unit = Unit(self)
                     local guid = unit and UnitKey(unit)
                     if guid then
@@ -1178,6 +1237,7 @@ Apply = function(frame)
         local bindingAction = BindingAction(frame, b)
         local key = b.prefix .. "type" .. b.button
         local plainLeft = b.prefix == "" and b.button == 1
+        local itemMacro = bindingAction == "item" and ItemBindingMacro(b, frame)
         if wandFrames[frame] then
             Set(frame, b.prefix .. "ahb-wand-action" .. b.button,
                 canWand and (bindingAction == "wand" and "start" or bindingAction == "spell" and b.spell and "spell") or nil)
@@ -1204,6 +1264,7 @@ Apply = function(frame)
                 end
             else
                 if action == "wand" then action = canWand and "macro" or "none" end
+                if itemAction then action = itemMacro and "macro" or "none" end
                 Set(frame, key, action == "target" and not A.externalFrames[frame] and "macro" or action)
             end
         end
@@ -1211,6 +1272,7 @@ Apply = function(frame)
             Set(frame, b.prefix .. "spell" .. b.button, bindingAction == "spell" and (b.spell or "") or nil)
             local macro = bindingAction == "target" and not A.externalFrames[frame] and TargetMacro(frame)
                 or bindingAction == "wand" and canWand and WandStartMacro()
+                or itemMacro
                 or bindingAction == "spell" and b.spell and CastMacro(b.spell, TargetUnit(frame)) or nil
             Set(frame, b.prefix .. "macrotext" .. b.button, macro)
         end
@@ -1226,7 +1288,7 @@ Apply = function(frame)
     local isPlayer = ReadFlag(UnitIsPlayer, unit) == true
     local pet = not isPlayer and (AggeHealBotDB.buffPets or AggeHealBotDB.watchPets) and A.IsPetUnit(unit) or false
     local watches = left.action == "spell" and (isPlayer or (pet and AggeHealBotDB.watchPets))
-    local watchesBuffs = left.action == "spell" and (isPlayer or (pet and AggeHealBotDB.buffPets))
+    local watchesBuffs = (left.action == "spell" or left.action == "watch") and (isPlayer or (pet and AggeHealBotDB.buffPets))
     frames[frame].canHealFirst = (watches or watchesBuffs) and heal ~= nil
     frames[frame].healingFirst = frames[frame].canHealFirst and A.NeedsHealing(unit) or false
     if watchesBuffs and not frames[frame].healingFirst then buff, buffID, evidence = MissingBuff(unit, pet) end
@@ -1236,13 +1298,35 @@ Apply = function(frame)
     if not watches or not AggeHealBotDB.resurrectionWatch then normalRes, combatRes = nil, nil end
     if not AggeHealBotDB.combatResurrection then combatRes = nil end
     if not isPlayer then normalRes, combatRes = nil, nil end
-    local res = ResurrectionCandidate(unit, normalRes or combatRes)
+    local watchCables = not normalRes and AggeHealBotDB.resurrectionWatch and AggeHealBotDB.jumperCableWatch
+        and (watchesBuffs or left.action == "target")
+    local canResurrect = (normalRes or combatRes or watchCables) and CanResurrect(unit)
+    local cableID = canResurrect and watchCables and A.ReadyJumperCables(unit) or nil
+    local res = canResurrect and not cableID and (normalRes or combatRes) or nil
     local cure, cureID, debuff
-    if watches and not res then cure, cureID, debuff = CureCandidate(unit) end
-    if cure and not (AggeHealBotDB.buffsBeforeCures and buff) then buff, buffID = cure, cureID
-    else cure, debuff = nil, nil end
+    if watches and not (res or cableID) then cure, cureID, debuff = CureCandidate(unit) end
+    local foodID
+    if not (res or cableID) then
+        for _, kind in ipairs(A.GetWatcherOrder()) do
+            if kind == "cures" and cure then
+                buff, buffID = cure, cureID
+                break
+            elseif kind == "buffs" and buff then
+                cure = nil
+                break
+            elseif kind == "food" and AggeHealBotDB.watchWellFed and (watches or watchesBuffs)
+                and not state.healingFirst and state.unitDead == false and ReadFlag(UnitIsUnit, unit, "player") == true then
+                local names, _, auras = HelpfulAuras("player")
+                foodID = names and A.MissingWatchedFood(names, auras)
+                if foodID then
+                    buff, buffID, cure = nil, nil, nil
+                    break
+                end
+            end
+        end
+    end
     frames[frame].cure = cure and (debuff or "Removable debuff") or nil
-    frames[frame].resurrection = res ~= nil
+    frames[frame].resurrection = res ~= nil or cableID ~= nil
     if res then buff, buffID = res, normalRes and normalResID or combatResID end
     frames[frame].combatResSpell, frames[frame].combatResID = combatRes, combatResID
     local resCondition = combatRes and unit and unit ~= "player"
@@ -1280,28 +1364,45 @@ Apply = function(frame)
         clauses[#clauses + 1] = "[combat,@" .. target .. ",help,dead,raid] " .. combatRes
     end
     if res then clauses[#clauses + 1] = "[nocombat,@" .. target .. ",help,dead] " .. res end
-    if livingSpell then clauses[#clauses + 1] = LivingCastClause(livingSpell, heal, target) end
-    Set(frame, "macrotext1", #clauses > 0 and SpellMacro(table.concat(clauses, "; "), target) or nil)
+    local watchItemID = foodID or cableID
+    if watchItemID then
+        if heal then clauses[#clauses + 1] = "[combat,@" .. target .. ",help,nodead] " .. heal end
+    elseif livingSpell then
+        clauses[#clauses + 1] = left.action == "watch"
+            and ("[nocombat,@" .. target .. ",help,nodead] " .. livingSpell) or LivingCastClause(livingSpell, heal, target)
+    end
+    local macro = #clauses > 0 and SpellMacro(table.concat(clauses, "; "), target, watchItemID ~= nil) or nil
+    if watchItemID then
+        local useItem = A.ConsumableMacro(watchItemID, cableID and target or "player")
+        macro = macro and useItem .. "\n" .. macro or useItem
+    end
     local action = (left.action == "settings" or left.action == "togglemenu") and "click" or left.action
     if action == "target" then
         action = A.externalFrames[frame] and "target" or "macro"
-        Set(frame, "macrotext1", not A.externalFrames[frame] and TargetMacro(frame) or nil)
+        local targetMacro = not A.externalFrames[frame] and TargetMacro(frame, cableID ~= nil)
+        if not cableID then macro = targetMacro or nil
+        elseif targetMacro then macro = macro .. "\n" .. targetMacro end
     elseif action == "wand" then
         action = canWand and "macro" or "none"
-        Set(frame, "macrotext1", canWand and WandStartMacro() or nil)
+        macro = canWand and WandStartMacro() or nil
+    elseif action == "item" then
+        macro = ItemBindingMacro(left, frame)
+        action = macro and "macro" or "none"
     end
+    Set(frame, "macrotext1", macro)
     if action == "spell" then action = heal and "macro" or "none" end
+    if action == "watch" then action = "target" end
     if combatRes then action = "macro" end
-    local healBlocked = left.action == "spell" and heal and not buff and HealOutOfRange(heal, Unit(frame))
-    local typeDriver = "[combat] " .. action .. "; " .. ((blocked or healBlocked) and "none" or buff and "macro" or action)
+    local healBlocked = left.action == "spell" and heal and not (buff or watchItemID) and HealOutOfRange(heal, Unit(frame))
+    local typeDriver = "[combat] " .. action .. "; " .. ((blocked or healBlocked) and "none" or (buff or watchItemID) and "macro" or action)
     if frames[frame].typeDriver ~= typeDriver then
         Set(frame, "type1", frame:GetAttribute("type1"))
         RegisterAttributeDriver(frame, "type1", typeDriver)
         frames[frame].typeDriver = typeDriver
     end
-    frames[frame].nextBuff = buff
-    frames[frame].nextBuffID = buffID
-    frames[frame].watchKind = res and "resurrection" or cure and "cure" or nil
+    frames[frame].nextBuff = watchItemID and A.ConsumableInfo(watchItemID) or buff
+    frames[frame].nextBuffID = watchItemID or buffID
+    frames[frame].watchKind = res and "resurrection" or cableID and "cables" or cure and "cure" or foodID and "food" or nil
     RefreshHint(frame)
     if A.ApplyHoverCast then A.ApplyHoverCast(frame) end
 end
@@ -1491,11 +1592,13 @@ local function GetWatchList(kind)
         -- Resolve again on later refreshes rather than caching a missing name.
         if name then
             local info = C_Spell and C_Spell.GetSpellInfo and (C_Spell.GetSpellInfo(id) or C_Spell.GetSpellInfo(name))
+            local rule = kind == "buffs" and BuffTargetRule(id)
             list[#list + 1] = {id = id, name = name,
                 icon = info and info.iconID or 134400, learned = learnedName ~= nil,
-                enabled = not (saved and type(saved.disabled) == "table" and saved.disabled[id]),
+                enabled = WatchEnabled(group, saved),
                 selfOnly = group.selfOnly,
-                targetMode = group.selfOnly and "self" or (BuffTargetRule(id) and BuffTargetRule(id).mode) or "everyone",
+                targetMode = group.selfOnly and "self" or (rule and rule.mode) or "everyone",
+                excludedRoles = rule and type(rule.excludedRoles) == "table" and rule.excludedRoles or nil,
                 kinds = kind == "cures" and table.concat(group, ", ", 2) or nil}
         end
     end
@@ -1521,23 +1624,44 @@ end
 function A.SetBuffWatchEnabled(id, enabled, kind)
     local saved = EditableBuffWatch(id, kind)
     if not saved then return false end
-    saved.disabled[id] = not enabled or nil
+    saved.disabled[id] = not enabled
     Queue()
     return true
 end
+local function EditBuffTargetRule(id)
+    for _, group in ipairs(A.buffs[class] or {}) do if group[1] == id and group.selfOnly then return end end
+    local saved = EditableBuffWatch(id)
+    if not saved then return end
+    saved.targets = type(saved.targets) == "table" and saved.targets or {}
+    if type(saved.targets[id]) ~= "table" then saved.targets[id] = {mode = "everyone", players = {self = "Me"}} end
+    return saved.targets[id]
+end
 local function SaveBuffTargetMode(id, mode, players)
     if not IsBuffTargetMode(mode) then return false end
-    for _, group in ipairs(A.buffs[class] or {}) do if group[1] == id and group.selfOnly then return false end end
-    local saved = EditableBuffWatch(id)
-    if not saved then return false end
-    saved.targets = type(saved.targets) == "table" and saved.targets or {}
-    local old = saved.targets[id]
-    saved.targets[id] = {mode = mode, players = players or (old and old.players) or {self = "Me"}}
+    local rule = EditBuffTargetRule(id)
+    if not rule then return false end
+    rule.mode = mode
+    rule.players = players or rule.players or {self = "Me"}
     Queue()
     return true
 end
 function A.SetBuffTargetMode(id, mode)
     return SaveBuffTargetMode(id, mode)
+end
+function A.IsBuffRoleExcluded(id, mode)
+    local rule = BuffTargetRule(id)
+    return rule ~= nil and type(rule.excludedRoles) == "table" and rule.excludedRoles[roleGroups[mode]] == true
+end
+function A.SetBuffRoleExcluded(id, mode, excluded)
+    local role = roleGroups[mode]
+    if not role then return false end
+    local rule = EditBuffTargetRule(id)
+    if not rule then return false end
+    if type(rule.excludedRoles) ~= "table" then rule.excludedRoles = {} end
+    rule.excludedRoles[role] = excluded and true or nil
+    if not next(rule.excludedRoles) then rule.excludedRoles = nil end
+    Queue()
+    return true
 end
 function A.SaveBuffRecipients(id, recipients)
     local players = {}
@@ -1602,11 +1726,15 @@ end
 function A.ResetWatchers()
     AggeHealBotDB.buffWatch, AggeHealBotDB.cureWatchRules = nil, nil
     AggeHealBotDB.buffsBeforeCures = false
+    AggeHealBotDB.watcherOrder = nil
     AggeHealBotDB.watcherModifiers = false
     AggeHealBotDB.resurrectionWatch, AggeHealBotDB.combatResurrection = true, false
+    AggeHealBotDB.jumperCableWatch = optionDefaults.jumperCableWatch
     AggeHealBotDB.resurrectionRanks = nil
     AggeHealBotDB.watchPets = optionDefaults.watchPets
     AggeHealBotDB.buffPets = optionDefaults.buffPets
+    AggeHealBotDB.watchWellFed = optionDefaults.watchWellFed
+    AggeHealBotDB.watchedFood = nil
     Queue()
 end
 function A.GetResurrectionSpell(inCombat)
@@ -1733,6 +1861,7 @@ A.SaveBinding = function(prefix, button, action, spell, spellID, rank)
     if action == "default" then AggeHealBotDB.bindings[prefix .. button] = nil
     else
         if not A.actionLabels[action] then return false end
+        if action == "watch" and (prefix ~= "" or button ~= 1) then return false end
         if action == "spell" then
             local choice
             for _, item in ipairs(A.GetSpellChoices(AggeHealBotDB.showUnlearned, rank ~= nil)) do
@@ -1741,6 +1870,9 @@ A.SaveBinding = function(prefix, button, action, spell, spellID, rank)
             if not choice then return false end
             AggeHealBotDB.bindings[prefix .. button] = {action = action,
                 spell = rank and (spell .. "(" .. rank .. ")") or spell, spellID = choice.spellID, rank = rank}
+        elseif action == "item" then
+            if not A.ConsumableInfo(spellID) then return false end
+            AggeHealBotDB.bindings[prefix .. button] = {action = action, itemID = spellID}
         else
             AggeHealBotDB.bindings[prefix .. button] = {action = action}
         end
@@ -1768,11 +1900,19 @@ function A.RememberMouseButton(number)
 end
 A.SetOption = function(key, value)
     if optionDefaults[key] == nil then return end
+    if key == "watchWellFed" and value and not AggeHealBotDB.watchWellFed then
+        local order = A.GetWatcherOrder()
+        if order[1] == "food" then
+            AggeHealBotDB.watcherOrder = {order[2], order[3], "food"}
+        elseif order[2] == "food" then
+            AggeHealBotDB.watcherOrder = {order[1], order[3], "food"}
+        end
+    end
     AggeHealBotDB[key] = value and true or false
     if key == "customFrames" then return end
     if key == "showTooltip" then RefreshTooltip(); return end
     if key == "showMinimap" then if A.UpdateMinimap then A.UpdateMinimap() end; return end
-    if key == "showUnlearned" or key == "showAllRanks" then return end
+    if key == "showUnlearned" or key == "showAllRanks" or key == "suggestConsumables" then return end
     if key == "targetOnCast" or key == "stopWanding" or key == "rightClickMenu" or key == "hovercast" then
         bindingRevision = bindingRevision + 1
     end
@@ -1795,7 +1935,7 @@ function A.ResetHomeOptions()
 end
 function A.ResetAdvancedOptions()
     for _, key in ipairs({"playerFrame", "targetFrame", "targetOfTargetFrame", "focusFrame", "showTooltip", "targetOnCast",
-        "rightClickMenu", "hidePartyControls", "hideRaidControls", "showPaladinDebug", "stopWanding"}) do
+        "rightClickMenu", "hidePartyControls", "hideRaidControls", "showPaladinDebug", "stopWanding", "suggestConsumables"}) do
         AggeHealBotDB[key] = optionDefaults[key]
     end
     bindingRevision = bindingRevision + 1
@@ -1840,6 +1980,9 @@ SlashCmdList.AGGEHEALBOT = function(msg)
     else ShowSettings() end
 end
 local eventFrame = CreateFrame("Frame")
+eventFrame:RegisterEvent("BAG_UPDATE_DELAYED")
+eventFrame:RegisterEvent("BAG_UPDATE_COOLDOWN")
+eventFrame:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 eventFrame:RegisterEvent("STOP_AUTOREPEAT_SPELL")
 for _, event in ipairs({"ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_TARGET_CHANGED", "PLAYER_FOCUS_CHANGED", "UNIT_TARGET", "INSPECT_READY", "UNIT_FACTION", "GROUP_ROSTER_UPDATE", "GROUP_JOINED", "GROUP_LEFT", "CHAT_MSG_ADDON", "PLAYER_ROLES_ASSIGNED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "MODIFIER_STATE_CHANGED", "SPELLS_CHANGED", "UNIT_AURA", "UNIT_HEALTH", "UNIT_DISPLAYPOWER", "UNIT_POWER_UPDATE", "SPELL_UPDATE_USABLE", "SPELL_UPDATE_COOLDOWN", "UNIT_FLAGS", "UNIT_CONNECTION", "INCOMING_RESURRECT_CHANGED", "UNIT_PET", "UI_ERROR_MESSAGE", "UNIT_SPELLCAST_SENT", "UNIT_SPELLCAST_SUCCEEDED"}) do
     eventFrame:RegisterEvent(event)
@@ -1860,11 +2003,22 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
             AggeHealBotDB.targetOfTargetFrame = AggeHealBotDB.targetFrame
         end
         AggeHealBotDB.tooltipPlayersOnly, AggeHealBotDB.replaceBlizzardTooltip = nil, nil
+        if AggeHealBotDB.watchWellFed == nil and type(AggeHealBotDB.watchedFood) == "number" then
+            AggeHealBotDB.watchWellFed = true
+        end
         for key, value in pairs(optionDefaults) do
             if AggeHealBotDB[key] == nil then AggeHealBotDB[key] = value end
         end
         AggeHealBotDB.watchNPCs = nil
         AggeHealBotDB.bindings = AggeHealBotDB.bindings or {}
+        -- Well Fed now uses the unit frame's watcher priority.
+        for _, savedBindings in ipairs({AggeHealBotDB.bindings, AggeHealBotDB.hoverBindings}) do
+            if type(savedBindings) == "table" then
+                for key, binding in pairs(savedBindings) do
+                    if type(binding) == "table" and binding.action == "food" then savedBindings[key] = nil end
+                end
+            end
+        end
     elseif event == "PLAYER_LOGIN" then
         local token
         token, class = UnitClass("player")
@@ -1909,6 +2063,14 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
         end)
         Print("v" .. A.version .. " loaded. /ahb for bindings and settings.")
     elseif ready then
+        if event == "BAG_UPDATE_COOLDOWN" then
+            if AggeHealBotDB.jumperCableWatch and AggeHealBotDB.resurrectionWatch and not InCombatLockdown() then
+                for _, state in pairs(frames) do
+                    if state.unitDead then Queue(); break end
+                end
+            end
+            return
+        end
         if event == "GROUP_ROSTER_UPDATE" or event == "GROUP_JOINED" or event == "GROUP_LEFT"
             or event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_REGEN_ENABLED" then A.UpdatePlayerPresence() end
         if event == "INSPECT_READY" then

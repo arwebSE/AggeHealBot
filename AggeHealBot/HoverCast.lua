@@ -23,22 +23,34 @@ local leave = [[
 local function ValidKey(key)
     if type(key) ~= "string" or #key > 64 then return false end
     local base = key:gsub("ALT%-", ""):gsub("CTRL%-", ""):gsub("SHIFT%-", "")
-    if base == "" or base == "ESCAPE" or base:find("BUTTON", 1, true) or base:find("MOUSEWHEEL", 1, true) then return false end
+    if base == "" or base == "ESCAPE" or base:find("BUTTON", 1, true) then return false end
+    if base:find("MOUSEWHEEL", 1, true) and base ~= "MOUSEWHEELUP" and base ~= "MOUSEWHEELDOWN" then return false end
     if not base:match("^[A-Z0-9%-%[%];',./=\\]+$") then return false end
     return key == ((key:find("ALT%-") and "ALT-" or "") .. (key:find("CTRL%-") and "CTRL-" or "")
         .. (key:find("SHIFT%-") and "SHIFT-" or "") .. base)
 end
 A.IsHoverKey = ValidKey
+function A.IsWheelKey(key)
+    local base = type(key) == "string" and key:match("([^-]+)$")
+    return base == "MOUSEWHEELUP" or base == "MOUSEWHEELDOWN"
+end
+local function ActiveKey(key)
+    return (AggeHealBotDB.hovercast or A.IsWheelKey(key)) and ValidKey(key)
+end
+function A.HoverKeyLabel(key)
+    return (key:gsub("MOUSEWHEELUP$", "Wheel up"):gsub("MOUSEWHEELDOWN$", "Wheel down"))
+end
 function A.GetHoverKeys()
     local list = {}
-    for key in pairs(AggeHealBotDB.hoverBindings or {}) do if ValidKey(key) then list[#list + 1] = key end end
+    for key in pairs(AggeHealBotDB.hoverBindings or {}) do if ActiveKey(key) then list[#list + 1] = key end end
     table.sort(list)
     return list
 end
 function A.GetHoverBinding(key)
     local saved = (AggeHealBotDB.hoverBindings or {})[key]
     if not saved then return {action = "none"} end
-    local binding = {action = saved.action, spellID = saved.spellID, rank = saved.rank, expected = saved.rank and (saved.spell .. "(" .. saved.rank .. ")") or saved.spell}
+    local binding = {action = saved.action, spellID = saved.spellID, itemID = saved.itemID, rank = saved.rank,
+        expected = saved.rank and (saved.spell .. "(" .. saved.rank .. ")") or saved.spell}
     if saved.action == "spell" and saved.spell and A.IsSpellLearned(saved.spell, saved.spellID, saved.rank ~= nil) then
         binding.spell = binding.expected
     end
@@ -55,13 +67,23 @@ function A.SaveHoverBinding(key, action, spell, spellID, rank)
         end
         if not valid then return false end
         AggeHealBotDB.hoverBindings[key] = {action = action, spell = spell, spellID = valid.spellID, rank = rank}
-    elseif A.actionLabels[action] then AggeHealBotDB.hoverBindings[key] = {action = action}
+    elseif action == "item" then
+        if not A.ConsumableInfo(spellID) then return false end
+        AggeHealBotDB.hoverBindings[key] = {action = action, itemID = spellID}
+    elseif A.actionLabels[action] and action ~= "watch" then AggeHealBotDB.hoverBindings[key] = {action = action}
     else return false end
     A.RefreshHoverBindings()
     return true
 end
+local function HasHoverBindings()
+    if AggeHealBotDB.hovercast then return true end
+    for key, binding in pairs(AggeHealBotDB.hoverBindings or {}) do
+        if ActiveKey(key) and binding.action ~= "none" then return true end
+    end
+    return false
+end
 function A.RegisterHoverRegion(frame, region)
-    if not AggeHealBotDB.hovercast or not region or not region.HookScript or regions[region] then return end
+    if not region or not region.HookScript or regions[region] or not HasHoverBindings() then return end
     local state = states[frame]
     if not state then
         state = {owner = CreateFrame("Frame", nil, UIParent, "SecureHandlerBaseTemplate"), buttons = {}, regions = {}}
@@ -89,35 +111,33 @@ function A.ApplyHoverCast(frame)
     if not state then return end
     A.StopHoverCast(frame)
     local count = 0
-    if AggeHealBotDB.hovercast then
-        for _, key in ipairs(A.GetHoverKeys()) do
-            local saved = A.GetHoverBinding(key)
-            if saved.action ~= "none" then
-                local button = state.buttons[key]
-                if not button then
-                    serial = serial + 1
-                    button = CreateFrame("Button", "AggeHealBotHoverKey" .. serial, frame, "SecureActionButtonTemplate")
-                    button:RegisterForClicks("AnyUp", "AnyDown")
-                    button:SetAttribute("useOnKeyDown", true)
-                    button:SetAttribute("useparent-unit", true)
-                    button:SetAttribute("useparent-unitsuffix", true)
-                    button:SetAttribute("checkselfcast", false)
-                    button:SetAttribute("checkfocuscast", false)
-                    button:EnableMouse(false)
-                    state.buttons[key] = button
-                end
-                if A.ConfigureHoverAction(button, frame, saved) then
-                    count = count + 1
-                    state.owner:SetAttribute("key" .. count, key)
-                    state.owner:SetAttribute("button" .. count, button:GetName())
-                end
+    for _, key in ipairs(A.GetHoverKeys()) do
+        local saved = A.GetHoverBinding(key)
+        if saved.action ~= "none" then
+            local button = state.buttons[key]
+            if not button then
+                serial = serial + 1
+                button = CreateFrame("Button", "AggeHealBotHoverKey" .. serial, frame, "SecureActionButtonTemplate")
+                button:RegisterForClicks("AnyUp", "AnyDown")
+                button:SetAttribute("useOnKeyDown", true)
+                button:SetAttribute("useparent-unit", true)
+                button:SetAttribute("useparent-unitsuffix", true)
+                button:SetAttribute("checkselfcast", false)
+                button:SetAttribute("checkfocuscast", false)
+                button:EnableMouse(false)
+                state.buttons[key] = button
+            end
+            if A.ConfigureHoverAction(button, frame, saved) then
+                count = count + 1
+                state.owner:SetAttribute("key" .. count, key)
+                state.owner:SetAttribute("button" .. count, button:GetName())
             end
         end
     end
     state.owner:SetAttribute("count", count)
-    state.owner:SetAttribute("enabled", AggeHealBotDB.hovercast and count > 0)
+    state.owner:SetAttribute("enabled", count > 0)
     -- An out-of-combat refresh can occur without a new mouse-enter event.
-    if AggeHealBotDB.hovercast and count > 0 then
+    if count > 0 then
         for _, region in ipairs(state.regions) do
             if PublicTrue(region.IsShown, region) and PublicTrue(region.IsMouseOver, region) then
                 state.owner:SetAttribute("active-region", region:GetAttribute("ahb-hover-region"))

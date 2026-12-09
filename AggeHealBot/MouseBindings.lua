@@ -1,8 +1,13 @@
 local _, A = ...
 local media = "Interface\\AddOns\\AggeHealBot\\Media\\"
 local highlight = {1, 0.06, 0.025}
-local actionIcons = {target = 132212, assist = 132179, togglemenu = 134331, settings = 136243, none = 132156}
+local actionIcons = {target = 132212, assist = 132179, togglemenu = 134331, settings = 136243, none = 132156,
+    watch = 136243, item = 133906}
 function A.GetBindingVisual(binding)
+    if binding and binding.action == "item" then
+        local _, icon = A.ConsumableInfo(binding.itemID)
+        return icon or actionIcons.item, 1
+    end
     local spell = binding and (binding.spellID or binding.spell or binding.expected)
     local isSpell = binding and binding.action == "spell"
     local info = isSpell and spell and C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(spell)

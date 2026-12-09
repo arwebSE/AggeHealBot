@@ -29,6 +29,7 @@ function Widget:HookScript(script, action)
     self.scripts[script] = function(self, ...) if old then old(self, ...) end; action(self, ...) end
 end
 function Widget:RegisterEvent(event) self.events[event] = true end
+Widget.RegisterUnitEvent = Widget.RegisterEvent
 function Widget:UnregisterEvent(event) self.events[event] = nil end
 function Widget:IsShown() return self.shown end
 function Widget:IsVisible() return self.shown and (not self.parent or self.parent:IsVisible()) end
@@ -354,7 +355,7 @@ function M.start(options)
     end
     local addon = {}
     for _, path in ipairs({"Libs/LibStub/LibStub", "Libs/CallbackHandler-1.0/CallbackHandler-1.0", "Libs/LibDataBroker-1.1/LibDataBroker-1.1",
-        "Libs/LibDBIcon-1.0/LibDBIcon-1.0", "Defaults", "CastHints", "UnitDetails", "PetFrames", "Indicators", "XPerl",
+        "Libs/LibDBIcon-1.0/LibDBIcon-1.0", "Defaults", "Consumables", "CastHints", "UnitDetails", "PetFrames", "Indicators", "XPerl",
         "CustomLayout", "CustomFrames", "Core", "HoverCast", "Minimap", "MouseBindings", "ButtonIdentify", "HoverOptions", "CustomLayoutEditor", "Options", "WhatsNew"}) do
         assert(loadfile("AggeHealBot/" .. path .. ".lua"))("AggeHealBot", addon)
     end

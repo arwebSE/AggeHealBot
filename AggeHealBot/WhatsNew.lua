@@ -1,6 +1,11 @@
 local _, A = ...
 local projectURL = "https://www.curseforge.com/wow/addons/aggehealbot"
 local highlights = {
+    ["2.1.0"] = {
+        "Scroll wheel bindings for unit frames",
+        "Bag items, food, and Jumper Cables",
+        "Warlock buffs and watcher priorities",
+    },
     ["2.0.0"] = {
         "Custom party and raid frames",
         "Drag, scale, and hide groups in Edit Layout",
