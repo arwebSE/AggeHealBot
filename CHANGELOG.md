@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.0 — 2026-12-19
+
+- Show up to three of your own active healing-over-time effects on custom frames. Toggle **Show my HoTs** in Edit Layout.
+- Bind saved WoW macros from **Home → Actions** to mouse buttons, wheel directions, or Hovercast keys.
+- Fix item bindings on mouse buttons other than plain left-click.
+- Fix combat cure alerts so they recognize ranked spells, keyboard and wheel shortcuts, and alternate cures already bound for the same debuff type.
+
 ## 2.1.0 — 2026-12-09
 
 - Bind scroll wheel up and down over unit frames, including modifiers, independently of keyboard Hovercast.

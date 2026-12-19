@@ -1,6 +1,11 @@
 local _, A = ...
 local projectURL = "https://www.curseforge.com/wow/addons/aggehealbot"
 local highlights = {
+    ["2.2.0"] = {
+        "See your HoTs on custom frames",
+        "Bind saved macros under Home > Actions",
+        "Fixed combat cure alerts and item bindings",
+    },
     ["2.1.0"] = {
         "Scroll wheel bindings for unit frames",
         "Bag items, food, and Jumper Cables",

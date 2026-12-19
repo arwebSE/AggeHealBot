@@ -7,7 +7,7 @@ local lastDragPosition
 local layoutScale = 1
 local positionedForRaid
 local showPets, showPortraits, showLastNames, healthFormat
-local showSpecIcons
+local showSpecIcons, showHots
 local layoutEditing, layoutVisibility = false, false
 local solid = "Interface\\Buttons\\WHITE8X8"
 local shadow = {0.08, 0.06, 0.05, 0.98}
@@ -291,7 +291,38 @@ local function UpdateIdentity(frame, unit)
     local hostile = Read(UnitCanAssist, "player", unit) == false
     A.SetCustomHealthColor(frame, hostile)
 end
+local function UpdateHots(frame, unit)
+    local icons = frame.showHots and unit and A.MyHotIcons(unit)
+    local count = icons and #icons or 0
+    if count == 0 and not frame.hotIcons then return end
+    local size = (frame.petArt or frame.secondaryArt) and 8 or 10
+    frame.hotIcons = frame.hotIcons or {}
+    for i = 1, math.max(count, #frame.hotIcons) do
+        local icon = frame.hotIcons[i]
+        if not icon then
+            icon = frame:CreateTexture(nil, "OVERLAY", nil, 6)
+            icon:SetSize(size, size)
+            icon:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -19 - (i - 1) * (size + 1), size == 8 and -2 or -3)
+            icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+            frame.hotIcons[i] = icon
+        end
+        if i <= count then icon:SetTexture(icons[i]) end
+        icon:SetShown(i <= count)
+    end
+    if frame.hotCount ~= count then
+        frame.unitName:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -20 - count * (size + 1), size == 8 and -2 or -4)
+        frame.hotCount = count
+    end
+end
+A.UpdateCustomHots = UpdateHots
+function A.RefreshCustomHots()
+    if not showHots then return end
+    for token, frame in pairs(units) do
+        if Read(frame.IsShown, frame) then UpdateHots(frame, token) end
+    end
+end
 function A.UpdateCustomUnitArt(frame, unit)
+    UpdateHots(frame, unit)
     UpdateIdentity(frame, unit)
     UpdateHealth(frame, unit)
     UpdatePower(frame, unit)
@@ -402,6 +433,7 @@ local function CreateUnit(unit, _, x, y, width, height, small, group, nativeMenu
     A.SetCustomBarSize(frame, positionedForRaid)
     frame.healthFormat = healthFormat
     frame.showLastNames = showLastNames
+    frame.showHots = showHots
     frame.showSpecIcons = showSpecIcons
     A.SetCustomFramePortrait(frame, showPortraits)
 
@@ -444,10 +476,20 @@ local function WatchUnitEvents()
     for _, event in ipairs({"PLAYER_ENTERING_WORLD", "GROUP_ROSTER_UPDATE", "PLAYER_TARGET_CHANGED", "PLAYER_FOCUS_CHANGED",
         "UNIT_TARGET", "UNIT_PET", "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_POWER_UPDATE", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER",
         "UNIT_FLAGS", "UNIT_CONNECTION", "UNIT_NAME_UPDATE", "UNIT_FACTION", "UNIT_PORTRAIT_UPDATE", "PORTRAITS_UPDATED",
-        "PLAYER_TALENT_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED"}) do
+        "UNIT_AURA", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "PLAYER_TALENT_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED"}) do
         events:RegisterEvent(event)
     end
     events:SetScript("OnEvent", function(_, event, unit)
+        if event == "UNIT_AURA" or event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_REGEN_DISABLED" then
+            if not showHots then return end
+            if event == "UNIT_AURA" and not secret(unit) then
+                local frame = units[unit]
+                if frame and Read(frame.IsShown, frame) then UpdateHots(frame, unit) end
+            else
+                A.RefreshCustomHots()
+            end
+            return
+        end
         if event == "PLAYER_TALENT_UPDATE" or event == "ACTIVE_TALENT_GROUP_CHANGED" then
             local guid = Read(UnitGUID, "player")
             if guid then A.RefreshCustomSpecIcons(guid) end
@@ -557,6 +599,7 @@ local function CreateMover(showHandleLabel)
 end
 local function CreatePanel()
     local layout = A.GetCustomLayout()
+    showHots = layout.showHots
     showPets = layout.showPets
     showLastNames = layout.showLastNames
     healthFormat = layout.healthFormat
@@ -585,6 +628,7 @@ function A.RepositionCustomFrames()
     SetPanelPosition()
     local layout = A.GetCustomLayout()
     mover.gripLabel:SetShown(layout.showHandleLabel)
+    showHots = layout.showHots
     local petsChanged = showPets ~= layout.showPets
     showPets = layout.showPets
     local healthChanged = healthFormat ~= layout.healthFormat
@@ -605,6 +649,10 @@ function A.RepositionCustomFrames()
         entry.x, entry.y = x, y
         entry.width, entry.height = width, height
         A.SetCustomBarSize(frame, positionedForRaid)
+        if frame.showHots ~= showHots then
+            frame.showHots = showHots
+            if Read(frame.IsShown, frame) then UpdateHots(frame, unit) end
+        end
         if healthChanged then
             frame.healthFormat = healthFormat
             if Read(frame.IsShown, frame) == true then UpdateHealth(frame, unit) end

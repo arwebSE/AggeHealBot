@@ -263,6 +263,7 @@ local function Value(binding)
         if binding.rank then name = name:gsub("%(", " (", 1) end
         return name .. (not learned and " |cff888888(unlearned)|r" or "")
     end
+    if binding.macroName then return binding.macroName .. (A.SavedMacroIcon(binding.macroName) and "" or " (unavailable)") end
     return (binding.action == "item" and A.ConsumableInfo(binding.itemID)) or A.actionLabels[binding.action] or binding.action
 end
 local function CanShowPaladin()
@@ -459,7 +460,7 @@ OpenPicker = function(button)
         for i = 1, 9 do
             local row = Button(picker, "", 384, 0, -132 - (i - 1) * 28, function(self)
                 local choice = self.choice
-                if choice and picker:Save(choice.action, choice.spell, choice.itemID or choice.spellID, choice.rank) then
+                if choice and picker:Save(choice.action, choice.macroName or choice.spell, choice.itemID or choice.spellID, choice.rank) then
                     Update()
                     picker:Render()
                 end
@@ -482,6 +483,14 @@ OpenPicker = function(button)
             row.category = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
             row.category:SetPoint("RIGHT", -7, 0)
             row:HookScript("OnEnter", function(self)
+                if self.choice and self.choice.macroName then
+                    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                    GameTooltip:SetText(self.choice.label, 1, 0.82, 0)
+                    GameTooltip:AddLine(self.choice.duplicate and "Give this macro a unique name in /macro to bind it."
+                        or "Runs as written. Use [@mouseover] to cast on the hovered unit.", 1, 1, 1, true)
+                    GameTooltip:Show()
+                    return
+                end
                 if not self.choice or not self.choice.unlearned then return end
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                 GameTooltip:SetText(self.choice.label, 1, 0.82, 0)
@@ -516,6 +525,10 @@ OpenPicker = function(button)
         end
         picker:EnableMouseWheel(true)
         picker:SetScript("OnMouseWheel", function(_, delta) Page(-delta) end)
+        picker.macroHint = Text(picker, "Use /macro to create macros and [@mouseover] to aim.", 0, -34, "GameFontHighlightSmall")
+        function A.RefreshMacroPicker()
+            if picker:IsVisible() and (picker.filter == "actions" or picker.filter == "all") then picker:Render() end
+        end
         function picker:Render()
             if not self.choices then return end
             local query = self.search:GetText():lower()
@@ -534,8 +547,9 @@ OpenPicker = function(button)
                 end
                 if itemsOnly then source = items end
             end
-            self.showAllRanks:SetShown(not itemsOnly)
-            self.showUnlearned:SetShown(not itemsOnly)
+            self.macroHint:SetShown(self.filter == "actions")
+            self.showAllRanks:SetShown(not itemsOnly and self.filter ~= "actions")
+            self.showUnlearned:SetShown(not itemsOnly and self.filter ~= "actions")
             if self.filter == "all" then
                 source = {}
                 for _, choice in ipairs(self.choices) do
@@ -546,6 +560,13 @@ OpenPicker = function(button)
                 for _, choice in ipairs(self.choices) do
                     if choice.unlearned then source[#source + 1] = choice end
                 end
+            end
+            if self.filter == "actions" or self.filter == "all" then
+                if self.filter == "actions" then
+                    source = {}
+                    for _, choice in ipairs(self.actions) do source[#source + 1] = choice end
+                end
+                A.AddMacroChoices(source)
             end
             local filtered = {}
             for _, choice in ipairs(source) do
@@ -569,12 +590,12 @@ OpenPicker = function(button)
                     local choice = row.choice
                     row:SetText(choice.label)
                     row.icon:SetTexture(choice.icon or 134400)
-                    row.category:SetText(choice.suggested and "Suggested" or categoryLabels[choice.category])
+                    row.category:SetText(choice.macroName and (choice.duplicate and "Duplicate" or "Macro") or choice.suggested and "Suggested" or categoryLabels[choice.category])
                     local color = choice.suggested and categoryColors.heals or categoryColors[choice.category]
                     row.category:SetTextColor(color[1], color[2], color[3])
                     row:SetAlpha(choice.unlearned and 0.45 or 1)
                     local same = current and ((choice.rank and current.rank == choice.rank and current.spellID == choice.spellID)
-                        or (not choice.rank and not current.rank and current.spell == choice.spell and current.itemID == choice.itemID))
+                        or (not choice.rank and not current.rank and current.spell == choice.spell and current.itemID == choice.itemID and current.macroName == choice.macroName))
                     row:Select(current and current.action == choice.action and same)
                     row:Show()
                 else row:Hide() end
@@ -851,8 +872,8 @@ OpenBuffs = function()
         local function HideFoodTooltip(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end
         buffPane.food:HookScript("OnLeave", HideFoodTooltip)
         buffPane.food:HookScript("OnHide", function(self) self:CloseMenu(); HideFoodTooltip(self) end)
-        buffPane.combatCures = WatchCheck("combatCures", "Cure in combat", 380,
-            "Show cure alerts during combat when debuff data is readable. Requires Cure watcher. The tooltip shows your assigned cure binding. Automatic left-click cure priority runs outside combat. On by default.", -34, spellSection)
+        buffPane.combatCures = WatchCheck("combatCures", "Combat cure alerts", 380,
+            "Show combat cure alerts and the cure shortcut when debuff data is readable. In combat, use the shortcut you assigned in Home. Automatic left-click cure priority runs outside combat.", -34, spellSection)
         buffPane.combatCures:SetHitRectInsets(0, -110, 0, 0)
         panel.combatCures = buffPane.combatCures
         buffPane.watchPets = WatchCheck("watchPets", "Cure pets", 555,
@@ -872,7 +893,7 @@ OpenBuffs = function()
         buffPane.jumperCables:SetHitRectInsets(0, -120, 0, 0)
         buffPane.combatRes = WatchCheck("combatResurrection", "Combat resurrection", 380,
             "Include learned combat resurrection spells. These may consume reagents. Requires Resurrection watcher. Off by default.")
-        AddDisabledHelp(buffPane.combatCures, buffPane, "Cure in combat", "Enable Cure watcher on Home to use this option.", 110)
+        AddDisabledHelp(buffPane.combatCures, buffPane, "Combat cure alerts", "Enable Cure watcher on Home to use this option.", 110)
         AddDisabledHelp(buffPane.watchPets, buffPane, "Cure pets", "Enable Cure watcher on Home to use this option.", 80)
         AddDisabledHelp(buffPane.buffPets, buffPane, "Buff pets", "Enable Buff watcher on Home to use this option.", 75)
         AddDisabledHelp(buffPane.combatRes, buffPane, "Combat resurrection", "Enable Resurrection watcher to use this option.", 185)

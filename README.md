@@ -7,6 +7,8 @@ Click-to-heal on Blizzard, custom AggeHealBot, and supported X-Perl frames in **
 <img src="https://media.forgecdn.net/attachments/2170/4/chatgpt-image-nov-8-2026-11_53_36-pm-png.png" width="340" alt="AggeHealBot missing-buff reminder">
 
 - Custom mouse bindings with Shift, Ctrl and Alt.
+- Bind a uniquely named WoW macro under **Home → Actions**. Use `/macro` to create or edit it. Macros run as written, so use `/cast [@mouseover,help,nodead] Regrowth` to heal the hovered unit. Renaming a macro requires rebinding it.
+- **Edit Layout → Show my HoTs** is on by default for custom frames. Up to three icons show your own active effects such as Rejuvenation, Regrowth and Renew while WoW permits reading them.
 - Optional keyboard hovercasting, off by default.
 - Healing presets for druid, priest, paladin and shaman.
 - Missing-buff reminders outside combat.
@@ -95,7 +97,7 @@ Buff watches apply to players by default. Enable **Buff pets** in Watchers to al
 
 **Jumper Cables** is an optional Resurrection watcher setting. Outside combat, left-click a dead friendly player to use ready, equipped cables when a regular resurrection spell would not be offered on that frame. Both cable versions can also be bound directly under Home → Items.
 
-The **Cure in combat** toggle beside the Cures settings in Watchers enables combat cure alerts when debuff data is readable. It is on by default. Combat alerts show the cure's assigned binding. Automatic left-click cure priority runs outside combat.
+**Combat cure alerts** in Watchers is on by default. When debuff data is readable, alerts show an assigned mouse, keyboard, or wheel shortcut for a spell that can remove the debuff. In combat, use that shortcut to cast the cure. Automatic left-click cure priority runs outside combat.
 
 **Player frame**, **Hide party controls** and **Hide raid controls** are on by default under Advanced. The two control toggles independently hide Blizzard's shared side panel and tab depending on whether you are in a party or raid. Unit frames remain visible.
 

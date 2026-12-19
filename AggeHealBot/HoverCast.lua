@@ -1,4 +1,33 @@
 local _, A = ...
+-- Secure buttons run a WoW macro by name. Slot numbers change when macros are sorted.
+A.actionLabels.macro = "Macro"
+local macros
+function A.RefreshSavedMacros()
+    macros = {}
+    if not GetNumMacros or not GetMacroInfo then return end
+    local account, character = GetNumMacros()
+    for i = 1, account + character do
+        local slot = i <= account and i or (MAX_ACCOUNT_MACROS or 120) + i - account
+        local name, icon = GetMacroInfo(slot)
+        if name and name ~= "" then
+            if macros[name] ~= nil then macros[name] = false else macros[name] = icon or 134400 end
+        end
+    end
+end
+function A.SavedMacroIcon(name)
+    if not macros then A.RefreshSavedMacros() end
+    return macros[name]
+end
+function A.AddMacroChoices(list)
+    if not macros then A.RefreshSavedMacros() end
+    local names = {}
+    for name in pairs(macros) do names[#names + 1] = name end
+    table.sort(names)
+    for _, name in ipairs(names) do
+        list[#list + 1] = {action = "macro", macroName = name, label = name, category = "actions",
+            icon = macros[name], duplicate = not macros[name]}
+    end
+end
 local states, regions, serial = {}, {}, 0
 local function PublicTrue(method, frame)
     if not method then return false end
@@ -49,7 +78,7 @@ end
 function A.GetHoverBinding(key)
     local saved = (AggeHealBotDB.hoverBindings or {})[key]
     if not saved then return {action = "none"} end
-    local binding = {action = saved.action, spellID = saved.spellID, itemID = saved.itemID, rank = saved.rank,
+    local binding = {action = saved.action, macroName = saved.macroName, spellID = saved.spellID, itemID = saved.itemID, rank = saved.rank,
         expected = saved.rank and (saved.spell .. "(" .. saved.rank .. ")") or saved.spell}
     if saved.action == "spell" and saved.spell and A.IsSpellLearned(saved.spell, saved.spellID, saved.rank ~= nil) then
         binding.spell = binding.expected
@@ -67,6 +96,9 @@ function A.SaveHoverBinding(key, action, spell, spellID, rank)
         end
         if not valid then return false end
         AggeHealBotDB.hoverBindings[key] = {action = action, spell = spell, spellID = valid.spellID, rank = rank}
+    elseif action == "macro" then
+        if not A.SavedMacroIcon(spell) then return false end
+        AggeHealBotDB.hoverBindings[key] = {action = action, macroName = spell}
     elseif action == "item" then
         if not A.ConsumableInfo(spellID) then return false end
         AggeHealBotDB.hoverBindings[key] = {action = action, itemID = spellID}

@@ -4,6 +4,10 @@ local highlight = {1, 0.06, 0.025}
 local actionIcons = {target = 132212, assist = 132179, togglemenu = 134331, settings = 136243, none = 132156,
     watch = 136243, item = 133906}
 function A.GetBindingVisual(binding)
+    if binding and binding.action == "macro" then
+        local icon = A.SavedMacroIcon(binding.macroName)
+        return icon or 134400, icon and 1 or 0.4
+    end
     if binding and binding.action == "item" then
         local _, icon = A.ConsumableInfo(binding.itemID)
         return icon or actionIcons.item, 1

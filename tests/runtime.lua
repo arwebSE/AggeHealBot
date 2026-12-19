@@ -67,13 +67,35 @@ s.units.party1.dead = false
 s:Sync()
 s:Event("UNIT_AURA", "party1")
 party:Fire("OnEnter")
-assert(has(table.concat(AggeHealBotTooltip.lines), "Cure alert"))
+local cureLines = table.concat(AggeHealBotTooltip.lines)
+assert(has(cureLines, "Cure alert: Remove Curse") and has(cureLines, "Cast with Ctrl + Left"))
 s.denyAuras = true
 s:Event("UNIT_AURA", "party1")
 assert(not has(table.concat(AggeHealBotTooltip.lines), "Cure alert"), "secret auras clear the previous cure hint")
+assert(party.attrs["ctrl-type1"] == "macro" and has(party.attrs["ctrl-macrotext1"], "Remove Curse"))
+assert(party.attrs["ctrl-type2"] == "macro" and has(party.attrs["ctrl-macrotext2"], "Abolish Poison"))
 party:Fire("OnLeave")
 s:Combat(false)
 s.denyAuras = false
+s:Learn(8946, "Cure Poison", "Rank 1")
+s:Event("SPELLS_CHANGED")
+assert(a.SaveBinding("ctrl-", 2, "none"))
+assert(a.SaveHoverBinding("MOUSEWHEELUP", "spell", "Cure Poison", 8946, "Rank 1"))
+s:Flush()
+s:Combat(true)
+s.debuffs.party1 = {{name = "Venom", dispelName = "Poison"}}
+s:Event("UNIT_AURA", "party1")
+party:Fire("OnEnter")
+cureLines = table.concat(AggeHealBotTooltip.lines)
+assert(has(cureLines, "Cure alert: Cure Poison") and has(cureLines, "Cast with Wheel up"))
+local cureOwner = party.wrappers.OnEnter.owner
+assert(cureOwner.attrs.key1 == "MOUSEWHEELUP")
+local cureButton = _G[cureOwner.attrs.button1]
+assert(cureButton.attrs.type == "macro" and has(cureButton.attrs["*macrotext*"], "Cure Poison(Rank 1)"))
+party:Fire("OnLeave")
+s:Combat(false)
+assert(a.SaveBinding("ctrl-", 2, "default"))
+assert(a.SaveHoverBinding("MOUSEWHEELUP", "default"))
 s.debuffs.party1, s.units.party1.hp = {}, 100
 s:Event("UNIT_AURA", "party1")
 spell(party, "Mark of the Wild")
@@ -781,6 +803,7 @@ assert(has(PlayerFrame.attrs.macrotext1, "item:500001"))
 assert(a.SaveBinding("", 4, "item", nil, 500004) and a.SaveBinding("", 5, "item", nil, 500003))
 s:Flush()
 assert(has(s.party.attrs.macrotext4, "item:500004") and has(s.party.attrs.macrotext5, "item:500003"))
+assert(s.party.attrs.type4 == "macro" and s.party.attrs.type5 == "macro")
 assert(a.ConsumableInfo(500005) == "Forever test elixir")
 items[13931], bag[13931] = "Nightfin Soup", 1
 s:Event("BAG_UPDATE_DELAYED")
@@ -855,3 +878,36 @@ s:Event("GROUP_ROSTER_UPDATE")
 spell(a.CustomFrameForUnit("raid1"), "Regrowth")
 spell(a.CustomFrameForUnit("raid2"), "Thorns")
 print("PASS: per-buff role exclusions preserve other watches and follow role changes")
+
+local raid = a.CustomFrameForUnit("raid1")
+s:Combat(true)
+s.buffs.raid1 = {{name = "Regrowth", sourceUnit = "party2", icon = 1}, {name = "Regrowth", sourceUnit = "player", icon = 2}}
+s:Event("UNIT_AURA", "raid1")
+assert(raid.hotIcons[1].texture == 2 and raid.hotCount == 1)
+s.denyAuras = true
+s:Event("UNIT_AURA", "raid1")
+assert(not raid.hotIcons[1]:IsShown())
+s.denyAuras = false
+s:Combat(false)
+assert(raid.hotIcons[1]:IsShown())
+assert(a.SaveCustomLayout({showHots = false}) and not raid.hotIcons[1]:IsShown())
+print("PASS: custom frames show only personal HoTs and clear restricted or disabled icons")
+
+local names = {[1] = "Trinket", [121] = "Big Heal"}
+GetNumMacros = function() return 1, 1 end
+GetMacroInfo = function(index) return names[index], 123 end
+s, a = H.start()
+a.ShowOptions()
+local browser = AggeHealBotSpellPicker
+s:Button(browser, "Actions"):Fire("OnClick")
+browser.search:SetText("big heal")
+browser.rows[1]:Fire("OnClick")
+assert(a.SaveHoverBinding("MOUSEWHEELUP", "macro", "Trinket"))
+s:Flush()
+assert(s.party.attrs.macro1 == "Big Heal" and s.party.attrs.type1 == "macro" and not s.party.attrs.macrotext1)
+local control = s.party.wrappers.OnEnter.owner
+assert(_G[control.attrs.button1].attrs["*macro*"] == "Trinket")
+names[121] = "Trinket"
+s:Event("UPDATE_MACROS")
+assert(not s.party.attrs.macro1 and s.party.attrs.type1 == "none" and not a.SaveBinding("", 4, "macro", "Trinket"))
+print("PASS: saved macro picker, wheel, rename and duplicate handling")

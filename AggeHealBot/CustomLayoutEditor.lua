@@ -301,7 +301,7 @@ local function UnitPresent(unit)
     return (not issecretvalue or not issecretvalue(exists)) and exists == true
 end
 local function PaintPreview(card)
-    if not card.liveUnit then PaintSample(card); return end
+    if not card.liveUnit then A.UpdateCustomHots(card); PaintSample(card); return end
     if card.portrait then card.portrait:SetTexCoord(0, 1, 0, 1) end
     A.UpdateCustomUnitArt(card, card.liveUnit)
 end
@@ -384,6 +384,7 @@ Render = function(recover)
         card.healthFormat = draft.healthFormat
         card.showLastNames = draft.showLastNames
         card.showSpecIcons = draft[SpecIconKey()]
+        card.showHots = draft.showHots
         card.sampleTint:SetShown(not live)
         A.SetCustomBarSize(card, raidPreview)
         A.SetCustomFramePortrait(card, draft[PortraitKey()])
@@ -425,6 +426,7 @@ Render = function(recover)
     window.showPortraits:SetChecked(draft[PortraitKey()])
     window.showLastNames:SetChecked(draft.showLastNames)
     window.showSpecIcons:SetChecked(draft[SpecIconKey()])
+    window.showHots:SetChecked(draft.showHots)
     window.showHandleLabel:SetChecked(draft.showHandleLabel)
     grip.label:SetShown(draft.showHandleLabel)
     window.sampleData:SetChecked(draft.sampleData)
@@ -590,6 +592,10 @@ local function CreateEditor()
                 Render()
             end, key)
         end
+    end)
+    window.showHots = PreviewCheck("Show my HoTs", 158, -240, function(enabled)
+        draft.showHots = enabled
+        Render()
     end)
     window.hideGroup = PreviewCheck("Hide group", 20, -240, function(enabled)
         draft.hiddenGroups[view][selected] = enabled or nil

@@ -212,6 +212,7 @@ local function BuildBindings()
                 local castName = name and custom.rank and (name .. "(" .. custom.rank .. ")") or name
                 b.spellID, b.rank = custom.spellID, custom.rank
                 b.itemID = custom.itemID
+                b.macroName = custom.macroName
                 b.spell = custom.action == "spell" and name and IsLearned(name, custom.spellID, custom.rank ~= nil) and castName or nil
                 b.expected = custom.action == "spell" and castName or nil
             end
@@ -278,6 +279,25 @@ local function ReadAuras(unit, filter, allowCombat)
         result[#result + 1] = aura
     end
     return result
+end
+local hotNames
+function A.MyHotIcons(unit)
+    if not hotNames then
+        hotNames = {}
+        for _, id in ipairs({774, 8936, 33763, 48438, 408120, 139, 61295, 408521, 1239242, 1239243}) do
+            local name = SpellName(id)
+            if name then hotNames[name] = true end
+        end
+    end
+    local icons = {}
+    for _, aura in ipairs(ReadAuras(unit, "HELPFUL|PLAYER", true) or {}) do
+        if not secret(aura.sourceUnit) and aura.sourceUnit == "player"
+            and not secret(aura.name) and hotNames[aura.name] and not secret(aura.icon) and aura.icon then
+            icons[#icons + 1] = aura.icon
+            if #icons == 3 then break end
+        end
+    end
+    return icons
 end
 local function HelpfulAuras(unit)
     local auras = ReadAuras(unit, "HELPFUL")
@@ -535,28 +555,31 @@ local function CureCandidate(unit, allowCombat)
     if not next(available) then return end
     local auras = ReadAuras(unit, "HARMFUL", allowCombat)
     if not auras then return end
-    local candidate, debuff
+    local candidate, debuff, dispelType
     local custom = type(AggeHealBotDB.cureWatchRules) == "table" and AggeHealBotDB.cureWatchRules.class == class
     for _, aura in ipairs(auras) do
         if secret(aura.dispelName) or secret(aura.name) then return end
         local cure = aura.dispelName and available[aura.dispelName]
-        if cure and (not candidate or (custom and cure[3] < candidate[3])) then candidate, debuff = cure, aura.name end
+        if cure and (not candidate or (custom and cure[3] < candidate[3])) then
+            candidate, debuff, dispelType = cure, aura.name, aura.dispelName
+        end
     end
-    if candidate then return candidate[1], candidate[2], debuff end
+    if candidate then return candidate[1], candidate[2], debuff, dispelType end
 end
 local function UpdateCombatWatch(frame)
     local state = frames[frame]
     if not state then return end
     if A.customUnits[frame] and ReadFlag(frame.IsShown, frame) ~= true then return end
-    local spell, id, kind, debuff
+    local spell, id, kind, debuff, dispelType
     if state.combatResActive and AggeHealBotDB.combatResurrection then
         spell, id, kind = state.combatResSpell, state.combatResID, "resurrection"
     elseif AggeHealBotDB.combatCures and WatchAllowed(Unit(frame)) then
-        spell, id, debuff = CureCandidate(Unit(frame), true)
+        spell, id, debuff, dispelType = CureCandidate(Unit(frame), true)
         if spell then kind = "cure" end
     end
     state.combatCureSpell = kind == "cure" and spell or nil
     state.combatCureDebuff = debuff
+    state.combatCureType = dispelType
     local visible = WatcherVisible()
     A.UpdateBuffIndicator(frame, visible and spell or nil, id, kind)
 end
@@ -767,6 +790,7 @@ function A.ConfigureHoverAction(button, frame, binding)
     local action, spell = binding.action, binding.spell
     button:SetAttribute("*type*", nil)
     button:SetAttribute("*macrotext*", nil)
+    button:SetAttribute("*macro*", nil)
     button:SetAttribute("*clickbutton*", nil)
     if wandFrames[button] then button:SetAttribute("*ahb-wand-action*", nil) end
     UnregisterAttributeDriver(button, "type")
@@ -789,6 +813,10 @@ function A.ConfigureHoverAction(button, frame, binding)
     elseif action == "wand" and canWand then
         button:SetAttribute("type", "macro")
         button:SetAttribute("*macrotext*", WandStartMacro())
+    elseif action == "macro" then
+        if not A.SavedMacroIcon(binding.macroName) then button:SetAttribute("type", "none"); return false end
+        button:SetAttribute("type", "macro")
+        button:SetAttribute("*macro*", binding.macroName)
     elseif action == "item" then
         local macro = ItemBindingMacro(binding, frame)
         button:SetAttribute("type", macro and "macro" or "none")
@@ -815,7 +843,7 @@ local function BindingAction(frame, binding)
     end
     return binding.action
 end
-local function FindBuffShortcut(frame, spell)
+local function FindSpellShortcut(frame, spell)
     local function Matches(binding)
         return binding.spell and (binding.spell == spell
             or (binding.rank and binding.spell == spell .. "(" .. binding.rank .. ")"))
@@ -831,6 +859,20 @@ local function FindBuffShortcut(frame, spell)
             if binding.action == "spell" and Matches(binding) then return A.HoverKeyLabel(key), binding.spell end
         end
     end
+end
+local function FindCureShortcut(frame, spell, dispelType)
+    local shortcut = FindSpellShortcut(frame, spell)
+    if shortcut then return shortcut, spell end
+    for _, entry in ipairs(BuffWatchGroups(false, "cures")) do
+        if entry.types[dispelType] then
+            local alternative = Resolve(entry.ids or {entry[1]})
+            if alternative and alternative ~= spell then
+                shortcut = FindSpellShortcut(frame, alternative)
+                if shortcut then return shortcut, alternative end
+            end
+        end
+    end
+    return nil, spell
 end
 local function UsesAddonTooltip(isPlayer)
     return AggeHealBotDB.showTooltip and isPlayer
@@ -1018,13 +1060,10 @@ local function ShowFrameTooltip(frame)
     if InCombatLockdown() and state.combatResActive then
         tooltip:AddLine("Left click: " .. state.combatResSpell .. " (combat resurrection)", 0.65, 0.95, 1)
     elseif InCombatLockdown() and state.combatCureSpell then
-        tooltip:AddLine("Cure alert: " .. state.combatCureSpell, 1, 0.4, 0.3)
+        local shortcut, spell = FindCureShortcut(frame, state.combatCureSpell, state.combatCureType)
+        tooltip:AddLine("Cure alert: " .. spell, 1, 0.4, 0.3)
         if state.combatCureDebuff then tooltip:AddLine(state.combatCureDebuff, 1, 0.6, 0.5) end
-        local shortcut
-        for _, binding in ipairs(bindings) do
-            if binding.spell == state.combatCureSpell and BindingAction(frame, binding) == "spell" then shortcut = binding.label; break end
-        end
-        tooltip:AddLine(shortcut and ("Cast with " .. shortcut) or "Bind this cure in /ahb to cast it in combat.", 1, 1, 1)
+        tooltip:AddLine(shortcut and ("Cast with " .. shortcut) or "Assign a cure shortcut in /ahb under Home.", 1, 1, 1)
     elseif not InCombatLockdown() and state.buffShortcut and WatcherVisible() then
         tooltip:AddDoubleLine("Missing: " .. state.boundBuff, state.buffShortcut, 0.65, 1, 0.65, 1, 0.82, 0.35)
     elseif prefix == "" and not InCombatLockdown() and state.nextBuff then
@@ -1042,7 +1081,7 @@ local function ShowFrameTooltip(frame)
         if b.prefix == prefix and (b.button <= 5 or b.action ~= "none") then
             local action = BindingAction(frame, b)
             local value = action == "spell" and (b.spell or b.expected)
-                or action == "item" and A.ConsumableInfo(b.itemID) or A.actionLabels[action] or action
+                or action == "macro" and b.macroName or action == "item" and A.ConsumableInfo(b.itemID) or A.actionLabels[action] or action
             if b.button == 1 and prefix == "" and not InCombatLockdown() then value = state.nextBuff or value end
             if b.button == 1 and prefix == "" and InCombatLockdown() and state.combatResActive then value = state.combatResSpell end
             local watchedItem = b.button == 1 and prefix == "" and not InCombatLockdown()
@@ -1058,7 +1097,7 @@ local function ShowFrameTooltip(frame)
         for _, key in ipairs(A.GetHoverKeys()) do
             local binding = A.GetHoverBinding(key)
             if binding.action ~= "none" then
-                local value = binding.spell or binding.expected or (binding.action == "item" and A.ConsumableInfo(binding.itemID))
+                local value = binding.spell or binding.expected or binding.macroName or (binding.action == "item" and A.ConsumableInfo(binding.itemID))
                     or A.actionLabels[binding.action]
                 local wheel = A.IsWheelKey(key)
                 tooltip:AddDoubleLine(A.HoverKeyLabel(key),
@@ -1238,6 +1277,8 @@ Apply = function(frame)
         local key = b.prefix .. "type" .. b.button
         local plainLeft = b.prefix == "" and b.button == 1
         local itemMacro = bindingAction == "item" and ItemBindingMacro(b, frame)
+        local namedMacro = bindingAction == "macro" and A.SavedMacroIcon(b.macroName) and b.macroName or nil
+        Set(frame, b.prefix .. "macro" .. b.button, namedMacro)
         if wandFrames[frame] then
             Set(frame, b.prefix .. "ahb-wand-action" .. b.button,
                 canWand and (bindingAction == "wand" and "start" or bindingAction == "spell" and b.spell and "spell") or nil)
@@ -1264,7 +1305,7 @@ Apply = function(frame)
                 end
             else
                 if action == "wand" then action = canWand and "macro" or "none" end
-                if itemAction then action = itemMacro and "macro" or "none" end
+                if action == "item" or action == "macro" then action = (itemMacro or namedMacro) and "macro" or "none" end
                 Set(frame, key, action == "target" and not A.externalFrames[frame] and "macro" or action)
             end
         end
@@ -1334,7 +1375,7 @@ Apply = function(frame)
     SetCombatResurrectionDriver(frame, resCondition)
     state.boundBuff, state.boundBuffSpell, state.buffShortcut = nil, nil, nil
     if AggeHealBotDB.watcherModifiers and buff and not res and not cure then
-        local shortcut, spell = FindBuffShortcut(frame, buff)
+        local shortcut, spell = FindSpellShortcut(frame, buff)
         if shortcut then
             state.boundBuff, state.boundBuffSpell, state.buffShortcut = buff, spell, shortcut
             buff = nil
@@ -1385,6 +1426,9 @@ Apply = function(frame)
     elseif action == "wand" then
         action = canWand and "macro" or "none"
         macro = canWand and WandStartMacro() or nil
+    elseif action == "macro" then
+        macro = nil
+        if not A.SavedMacroIcon(left.macroName) then action = "none" end
     elseif action == "item" then
         macro = ItemBindingMacro(left, frame)
         action = macro and "macro" or "none"
@@ -1870,6 +1914,9 @@ A.SaveBinding = function(prefix, button, action, spell, spellID, rank)
             if not choice then return false end
             AggeHealBotDB.bindings[prefix .. button] = {action = action,
                 spell = rank and (spell .. "(" .. rank .. ")") or spell, spellID = choice.spellID, rank = rank}
+        elseif action == "macro" then
+            if not A.SavedMacroIcon(spell) then return false end
+            AggeHealBotDB.bindings[prefix .. button] = {action = action, macroName = spell}
         elseif action == "item" then
             if not A.ConsumableInfo(spellID) then return false end
             AggeHealBotDB.bindings[prefix .. button] = {action = action, itemID = spellID}
@@ -1980,6 +2027,7 @@ SlashCmdList.AGGEHEALBOT = function(msg)
     else ShowSettings() end
 end
 local eventFrame = CreateFrame("Frame")
+eventFrame:RegisterEvent("UPDATE_MACROS")
 eventFrame:RegisterEvent("BAG_UPDATE_DELAYED")
 eventFrame:RegisterEvent("BAG_UPDATE_COOLDOWN")
 eventFrame:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
@@ -2035,6 +2083,7 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
                 local restricted = AuraQueryRestricted(C_Secrets and C_Secrets.ShouldAurasBeSecret)
                 if restricted ~= auraRestrictions then
                     auraRestrictions = restricted
+                    if customFrameMode then A.RefreshCustomHots() end
                     for frame in pairs(frames) do UpdateCombatWatch(frame) end
                 end
                 return
@@ -2044,6 +2093,7 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
             local restricted = AuraQueryRestricted(C_Secrets and C_Secrets.ShouldAurasBeSecret)
             if restricted ~= auraRestrictions then
                 auraRestrictions = restricted
+                if customFrameMode then A.RefreshCustomHots() end
                 Queue()
                 return
             end
@@ -2159,7 +2209,13 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
             for frame in pairs(frames) do UpdateCombatWatch(frame) end
             if hoveredFrame then ShowFrameTooltip(hoveredFrame) end
         end
+        if event == "UPDATE_MACROS" then
+            A.RefreshSavedMacros()
+            if A.RefreshMacroPicker then A.RefreshMacroPicker() end
+            if not InCombatLockdown() then BuildBindings() end
+        end
         if event == "SPELLS_CHANGED" then
+            hotNames = nil
             wipe(rejectedBuffs)
             pendingBuffAttempt = nil
             if not InCombatLockdown() then BuildBindings() end

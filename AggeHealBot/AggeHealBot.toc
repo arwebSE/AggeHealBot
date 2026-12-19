@@ -2,7 +2,7 @@
 ## Title: AggeHealBot
 ## Notes: Click healing and watchers on custom or Blizzard unit frames.
 ## Author: ARWeb (Agge)
-## Version: 2.1.0
+## Version: 2.2.0
 ## IconTexture: Interface\AddOns\AggeHealBot\Media\Icon
 ## X-Curse-Project-ID: 1792878
 ## SavedVariables: AggeHealBotAccountDB

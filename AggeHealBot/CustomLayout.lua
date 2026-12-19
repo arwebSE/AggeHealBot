@@ -74,6 +74,7 @@ local function Normalize(layout)
     result.showPets = type(layout) == "table" and layout.showPets == true
     result.showLastNames = type(layout) == "table" and layout.showLastNames == true
     result.showHandleLabel = type(layout) ~= "table" or layout.showHandleLabel ~= false
+    result.showHots = type(layout) ~= "table" or layout.showHots ~= false
     result.sampleData = type(layout) ~= "table" or layout.sampleData ~= false
     result.partyPortraits = type(layout) ~= "table" or layout.partyPortraits ~= false
     result.raidPortraits = type(layout) == "table" and layout.raidPortraits == true
