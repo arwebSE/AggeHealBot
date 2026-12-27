@@ -569,7 +569,7 @@ end
 local function UpdateCombatWatch(frame)
     local state = frames[frame]
     if not state then return end
-    if A.customUnits[frame] and ReadFlag(frame.IsShown, frame) ~= true then return end
+    if A.customUnits[frame] and ReadFlag(frame.IsVisible, frame) ~= true then return end
     local spell, id, kind, debuff, dispelType
     if state.combatResActive and AggeHealBotDB.combatResurrection then
         spell, id, kind = state.combatResSpell, state.combatResID, "resurrection"
@@ -582,6 +582,46 @@ local function UpdateCombatWatch(frame)
     state.combatCureType = dispelType
     local visible = WatcherVisible()
     A.UpdateBuffIndicator(frame, visible and spell or nil, id, kind)
+end
+local ShowFrameTooltip
+local auraUnits, auraQueued, auraUnknown = {}, false, false
+local function QueueUnitAuras(unit)
+    if secret(unit) or type(unit) ~= "string" then auraUnknown = true
+    else auraUnits[unit] = true end
+    if auraQueued then return end
+    auraQueued = true
+    C_Timer.After(0, function()
+        auraQueued = false
+        local combat = InCombatLockdown()
+        if combat or not queued then
+            local changedGUIDs, unknownGUIDs = {}, {}
+            for changedUnit in pairs(auraUnits) do
+                local guid = UnitKey(changedUnit)
+                if guid then changedGUIDs[guid] = true else unknownGUIDs[changedUnit] = true end
+            end
+            local refreshTooltip
+            for frame in pairs(frames) do
+                local token = Unit(frame)
+                local changed = auraUnknown or auraUnits[token]
+                if token and not changed then
+                    local guid = UnitKey(token)
+                    changed = guid and changedGUIDs[guid]
+                    if not changed then
+                        for changedUnit in pairs(guid and unknownGUIDs or auraUnits) do
+                            if ReadFlag(UnitIsUnit, token, changedUnit) == true then changed = true; break end
+                        end
+                    end
+                end
+                if changed then
+                    if combat then UpdateCombatWatch(frame) else Apply(frame) end
+                    if hoveredFrame == frame then refreshTooltip = true end
+                end
+            end
+            if refreshTooltip then ShowFrameTooltip(hoveredFrame) end
+        end
+        wipe(auraUnits)
+        auraUnknown = false
+    end)
 end
 local function HealOutOfRange(spell, unit)
     if not unit then return true end
@@ -944,7 +984,7 @@ local tooltipFactions = {
     Alliance = {atlas = "UI-HUD-UnitFrame-Player-PVP-AllianceIcon", color = "|cff81bbff"},
     Horde = {atlas = "UI-HUD-UnitFrame-Player-PVP-HordeIcon", color = "|cffff897d"},
 }
-local function ShowFrameTooltip(frame)
+ShowFrameTooltip = function(frame)
     local state = frames[frame]
     if not state or not GameTooltip then return end
     local manager = Menu and Menu.GetManager and Menu.GetManager()
@@ -2031,6 +2071,7 @@ SlashCmdList.AGGEHEALBOT = function(msg)
 end
 local eventFrame = CreateFrame("Frame")
 eventFrame:RegisterEvent("UPDATE_MACROS")
+eventFrame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 eventFrame:RegisterEvent("BAG_UPDATE_DELAYED")
 eventFrame:RegisterEvent("BAG_UPDATE_COOLDOWN")
 eventFrame:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
@@ -2116,6 +2157,10 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
         end)
         Print("v" .. A.version .. " loaded. /ahb for bindings and settings.")
     elseif ready then
+        if event == "ZONE_CHANGED_NEW_AREA" then
+            if customFrameMode then Queue() end
+            return
+        end
         if event == "BAG_UPDATE_COOLDOWN" then
             if AggeHealBotDB.jumperCableWatch and AggeHealBotDB.resurrectionWatch and not InCombatLockdown() then
                 for _, state in pairs(frames) do
@@ -2208,7 +2253,11 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
             if hoveredFrame then ShowFrameTooltip(hoveredFrame) end
             return
         end
-        if InCombatLockdown() and (event == "MODIFIER_STATE_CHANGED" or event == "UNIT_AURA" or event == "PLAYER_TARGET_CHANGED" or event == "PLAYER_FOCUS_CHANGED") then
+        if event == "UNIT_AURA" then
+            QueueUnitAuras(arg)
+            return
+        end
+        if InCombatLockdown() and (event == "MODIFIER_STATE_CHANGED" or event == "PLAYER_TARGET_CHANGED" or event == "PLAYER_FOCUS_CHANGED") then
             for frame in pairs(frames) do UpdateCombatWatch(frame) end
             if hoveredFrame then ShowFrameTooltip(hoveredFrame) end
         end

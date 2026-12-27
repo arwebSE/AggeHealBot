@@ -75,6 +75,11 @@ local function Normalize(layout)
     result.showLastNames = type(layout) == "table" and layout.showLastNames == true
     result.showHandleLabel = type(layout) ~= "table" or layout.showHandleLabel ~= false
     result.showHots = type(layout) ~= "table" or layout.showHots ~= false
+    result.visibility = {}
+    local visibility = type(layout) == "table" and layout.visibility
+    for _, key in ipairs({"solo", "party", "raid", "instance", "combat"}) do
+        result.visibility[key] = type(visibility) == "table" and visibility[key] == true
+    end
     result.sampleData = type(layout) ~= "table" or layout.sampleData ~= false
     result.partyPortraits = type(layout) ~= "table" or layout.partyPortraits ~= false
     result.raidPortraits = type(layout) == "table" and layout.raidPortraits == true

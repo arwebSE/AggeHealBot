@@ -187,6 +187,7 @@ function UnitRace() return "Tauren" end
 function UnitFactionGroup() return "Horde", "Horde" end
 function GetGuildInfo() return "Test Guild" end
 function IsInRaid() return state.raid == true end
+function IsInInstance() return state.instance == true end
 function IsInGroup(category) return not category and (state.units.party1 ~= nil or state.raid) end
 function UnitInParty(unit) return unit == "party1" end
 function UnitGroupRolesAssigned(unit) return UnitExists(unit) and state.units[unit].role or "NONE" end
@@ -259,6 +260,20 @@ local function ApplyDriver(frame, key, expression)
     local token = expression:match("@(%w+)")
     local value = expression
     if key == "visibility" then
+        if frame:GetName() == "AggeHealBotCustomFrames" then
+            for clause in expression:gmatch("[^;]+") do
+                clause = clause:match("^%s*(.-)%s*$")
+                local condition, action = clause:match("^%[(.-)%] (.+)$")
+                if not condition or (condition == "combat" and state.combat)
+                    or (condition == "nocombat" and not state.combat)
+                    or (condition == "nogroup" and not IsInGroup())
+                    or (condition == "group:party" and IsInGroup() and not IsInRaid())
+                    or (condition == "group:raid" and IsInRaid()) then
+                    frame:SetShown((action or clause) == "show")
+                    return
+                end
+            end
+        end
         if first then expression = state.combat and first or second end
         value = expression == "show" or (token and UnitExists(token) and (not expression:find(",help", 1, true) or UnitCanAssist("player", token))
             and (not state.raid or not expression:find("[group:raid] hide", 1, true)))

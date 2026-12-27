@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.2 — 2026-12-27
+
+- Batch aura events and refresh only frames representing the affected units.
+- Add custom frame visibility rules for solo play, parties, raids, instances, and combat.
+
 ## 2.2.1 — 2026-12-27
 
 - Batch repeated HoT updates on custom frames and skip macro attribute checks for bindings that never used a macro.

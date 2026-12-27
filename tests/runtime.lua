@@ -65,7 +65,24 @@ s:Combat(true)
 assert(has(party.attrs.macrotext1, "[combat,@mouseover,help,dead,party] Rebirth"))
 s.units.party1.dead = false
 s:Sync()
-s:Event("UNIT_AURA", "party1")
+local getCombatAura = C_UnitAuras.GetAuraDataByIndex
+local partyScans, playerScans = 0, 0
+C_UnitAuras.GetAuraDataByIndex = function(unit, index, filter)
+    if index == 1 and filter:find("HARMFUL", 1, true) then
+        if unit == "party1" then partyScans = partyScans + 1 end
+        if unit == "player" then playerScans = playerScans + 1 end
+    end
+    return getCombatAura(unit, index, filter)
+end
+for _, frame in ipairs(s.frames) do
+    if frame.events.UNIT_AURA then
+        frame:Fire("OnEvent", "UNIT_AURA", "party1")
+        frame:Fire("OnEvent", "UNIT_AURA", "party1")
+    end
+end
+s:Flush()
+C_UnitAuras.GetAuraDataByIndex = getCombatAura
+assert(partyScans == 1 and playerScans == 0, "combat aura updates should batch and skip unaffected units")
 party:Fire("OnEnter")
 local cureLines = table.concat(AggeHealBotTooltip.lines)
 assert(has(cureLines, "Cure alert: Remove Curse") and has(cureLines, "Cast with Ctrl + Left"))
@@ -419,7 +436,7 @@ editor.fields.x:SetText("20")
 s:Combat(true)
 assert(not editor:IsShown() and player:IsVisible() and player.point[4] == savedX)
 s:Combat(false)
-assert(not s.drivers[AggeHealBotCustomFrames].visibility and player:IsVisible())
+assert(s.drivers[AggeHealBotCustomFrames].visibility == "show" and player:IsVisible())
 a.OpenCustomLayoutEditor()
 assert(first.point[4] == own.point[4] and screenTop(first) > screenTop(own))
 assert(math.abs(screenTop(targetSample) - screenTop(own)) < 15 and screenTop(sample("focus")) > screenTop(tot))
@@ -924,3 +941,39 @@ names[121] = "Trinket"
 s:Event("UPDATE_MACROS")
 assert(not s.party.attrs.macro1 and s.party.attrs.type1 == "none" and not a.SaveBinding("", 4, "macro", "Trinket"))
 print("PASS: saved macro picker, wheel, rename and duplicate handling")
+
+s, a = H.start({db = {customFrames = true}})
+local panel = AggeHealBotCustomFrames
+local mover = AggeHealBotCustomMover
+a.OpenCustomLayoutEditor()
+local visibilityEditor = AggeHealBotLayoutEditor
+visibilityEditor.visibility.solo:SetChecked(true)
+visibilityEditor.visibility.solo:Fire("OnClick")
+visibilityEditor.apply:Fire("OnClick")
+assert(panel:IsShown())
+s.units.party1 = nil
+s:Sync()
+s:Event("GROUP_ROSTER_UPDATE")
+assert(not panel:IsShown() and not mover:IsShown())
+assert(a.OpenCustomLayoutEditor())
+visibilityEditor.visibility.combat:SetChecked(true)
+visibilityEditor.visibility.combat:Fire("OnClick")
+visibilityEditor.apply:Fire("OnClick")
+s.units.party1 = {}
+s:Sync()
+s:Event("GROUP_ROSTER_UPDATE")
+assert(not panel:IsShown())
+s:Combat(true)
+assert(panel:IsShown() and mover:IsShown())
+s:Combat(false)
+assert(not panel:IsShown() and not mover:IsShown())
+assert(a.SaveCustomLayout({visibility = {instance = true, raid = true}}))
+assert(not panel:IsShown())
+s.instance = true
+s:Event("ZONE_CHANGED_NEW_AREA")
+assert(panel:IsShown())
+s.raid = true
+s:Sync()
+s:Event("GROUP_ROSTER_UPDATE")
+assert(not panel:IsShown())
+print("PASS: custom visibility follows group, instance, and combat changes")

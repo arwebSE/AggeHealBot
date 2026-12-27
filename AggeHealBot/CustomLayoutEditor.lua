@@ -1,4 +1,8 @@
 local _, A = ...
+local visibilityOptions = {
+    {"solo", "Hide solo"}, {"party", "Hide in party"}, {"raid", "Hide in raid"},
+    {"instance", "Only in instances"}, {"combat", "Only in combat"},
+}
 local unpack = unpack or table.unpack
 local window, canvas, origin, outline, draft, position, drag
 local headingHeight, groupGap = A.customLayoutHeadingHeight, A.customLayoutGroupGap
@@ -427,6 +431,7 @@ Render = function(recover)
     window.showLastNames:SetChecked(draft.showLastNames)
     window.showSpecIcons:SetChecked(draft[SpecIconKey()])
     window.showHots:SetChecked(draft.showHots)
+    for key, check in pairs(window.visibility) do check:SetChecked(draft.visibility[key]) end
     window.showHandleLabel:SetChecked(draft.showHandleLabel)
     grip.label:SetShown(draft.showHandleLabel)
     window.sampleData:SetChecked(draft.sampleData)
@@ -474,7 +479,7 @@ end
 local function CreateEditor()
     local Button = A.CreateSettingsButton
     window = CreateFrame("Frame", "AggeHealBotLayoutEditor", UIParent, "PortraitFrameTemplate")
-    window:SetSize(306, 527)
+    window:SetSize(306, 645)
     window:SetPoint("RIGHT", UIParent, "RIGHT", -30, 95)
     window:SetFrameStrata("DIALOG")
     window:SetClampedToScreen(true)
@@ -645,14 +650,26 @@ local function CreateEditor()
     window.fields = fields
     for index, field in ipairs(fieldNames) do AddField(field[1], field[2], 24 + ((index - 1) % 2) * 139, -351 - math.floor((index - 1) / 2) * 38) end
     Divider(window, -466)
-    window.apply = Button(window, "Save", 100, 20, -481, function()
+    local visibilityTitle = Text(window, "Live frame visibility")
+    visibilityTitle:SetPoint("TOPLEFT", window, "TOPLEFT", 20, -476)
+    visibilityTitle:SetTextColor(1, 0.82, 0)
+    window.visibility = {}
+    for index, option in ipairs(visibilityOptions) do
+        local key, label = option[1], option[2]
+        window.visibility[key] = PreviewCheck(label, 20 + ((index - 1) % 2) * 138,
+            -498 - math.floor((index - 1) / 2) * 26, function(enabled)
+                draft.visibility[key] = enabled
+            end)
+    end
+    Divider(window, -584)
+    window.apply = Button(window, "Save", 100, 20, -599, function()
         for _, box in pairs(fields) do ReadField(box) end
         Render()
         if A.SaveCustomLayout(draft, position) then window:Hide() end
     end)
     A.StyleSettingsAction(window.apply, "save")
-    Button(window, "Cancel", 75, 128, -481, function() window:Hide() end)
-    local reset = Button(window, "Reset", 75, 211, -481, function()
+    Button(window, "Cancel", 75, 128, -599, function() window:Hide() end)
+    local reset = Button(window, "Reset", 75, 211, -599, function()
         draft = A.GetCustomLayout(true)
         selected = view
         SetOrigin()

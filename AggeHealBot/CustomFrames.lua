@@ -9,7 +9,8 @@ local positionedForRaid
 local showPets, showPortraits, showLastNames, healthFormat
 local showSpecIcons, showHots
 local pendingHots, hotRefreshQueued = {}, false
-local layoutEditing, layoutVisibility = false, false
+local layoutEditing, panelVisibility = false, nil
+local ApplyPanelVisibility
 local solid = "Interface\\Buttons\\WHITE8X8"
 local shadow = {0.08, 0.06, 0.05, 0.98}
 local bronze = {0.47, 0.34, 0.21, 1}
@@ -35,6 +36,8 @@ local function ScreenPosition(frame)
 end
 local function ResizeToVisible(reanchor)
     if not mover or mover.dragging or layoutEditing then return end
+    if not Read(panel.IsShown, panel) then mover:Hide(); return end
+    mover:Show()
     local bounds
     local rightCaption
     for frame, entry in pairs(A.customUnits) do
@@ -630,6 +633,10 @@ local function CreatePanel()
     SetPanelPosition()
     A.VisitCustomLayout(layout, nil, CreateUnit, positionedForRaid)
     CreateMover(layout.showHandleLabel)
+    panel:HookScript("OnHide", function() mover:Hide() end)
+    panel:HookScript("OnShow", function()
+        if not layoutEditing then mover:Show(); QueueFootprint() end
+    end)
     WatchUnitEvents()
 end
 local function SetUnitVisibility(frame, entry)
@@ -698,16 +705,29 @@ function A.RepositionCustomFrames()
             SetUnitVisibility(frame, entry)
         end
     end, positionedForRaid)
+    ApplyPanelVisibility()
     ResizeToVisible(true)
 end
 function A.CustomFrameForUnit(unit) return units[unit] end
 function A.CustomLayoutAnchor() return panel end
-local function RestoreLayoutVisibility()
-    if not layoutVisibility or InCombatLockdown() then return end
-    UnregisterStateDriver(panel, "visibility")
-    panel:SetAttribute("statehidden", nil)
-    panel:Show()
-    layoutVisibility = false
+ApplyPanelVisibility = function()
+    if InCombatLockdown() then return end
+    local rules = A.GetCustomLayout().visibility
+    local conditions = {}
+    if rules.instance and Read(IsInInstance) ~= true then
+        conditions[1] = "hide"
+    else
+        if rules.solo then conditions[#conditions + 1] = "[nogroup] hide" end
+        if rules.party then conditions[#conditions + 1] = "[group:party] hide" end
+        if rules.raid then conditions[#conditions + 1] = "[group:raid] hide" end
+        if rules.combat then conditions[#conditions + 1] = "[nocombat] hide" end
+        conditions[#conditions + 1] = "show"
+    end
+    local expression = table.concat(conditions, "; ")
+    if layoutEditing then expression = "[nocombat] hide; " .. expression end
+    if expression == panelVisibility then return end
+    panelVisibility = expression
+    RegisterStateDriver(panel, "visibility", expression)
 end
 function A.SetCustomLayoutEditing(editing)
     if not panel or layoutEditing == editing then return end
@@ -716,12 +736,10 @@ function A.SetCustomLayoutEditing(editing)
         A.LockCustomFrames()
         -- Hide the real buttons so they cannot take clicks through the editor.
         -- Let the secure driver restore them if combat closes the editor.
-        RegisterStateDriver(panel, "visibility", "[combat] show; hide")
-        layoutVisibility = true
+        ApplyPanelVisibility()
         mover:Hide()
     else
-        RestoreLayoutVisibility()
-        mover:Show()
+        ApplyPanelVisibility()
         ResizeToVisible(true)
     end
 end
@@ -734,7 +752,7 @@ function A.RefreshCustomFrames(register)
         end
     end
     if positionedForRaid ~= (Read(IsInRaid) == true) then A.RepositionCustomFrames() end
-    if not layoutEditing then RestoreLayoutVisibility() end
+    if not layoutEditing then ApplyPanelVisibility() end
     ResizeToVisible()
 end
 function A.LockCustomFrames()

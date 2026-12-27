@@ -1,6 +1,10 @@
 local _, A = ...
 local projectURL = "https://www.curseforge.com/wow/addons/aggehealbot"
 local highlights = {
+    ["2.2.2"] = {
+        "Less aura refresh work in parties and raids",
+        "Visibility rules for custom frames in Edit Layout",
+    },
     ["2.2.1"] = {
         "Reduced HoT refresh work on custom frames",
         "Reduced macro binding refresh work",
