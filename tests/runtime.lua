@@ -882,7 +882,20 @@ print("PASS: per-buff role exclusions preserve other watches and follow role cha
 local raid = a.CustomFrameForUnit("raid1")
 s:Combat(true)
 s.buffs.raid1 = {{name = "Regrowth", sourceUnit = "party2", icon = 1}, {name = "Regrowth", sourceUnit = "player", icon = 2}}
-s:Event("UNIT_AURA", "raid1")
+local getAura = C_UnitAuras.GetAuraDataByIndex
+local scans = 0
+C_UnitAuras.GetAuraDataByIndex = function(unit, index, filter)
+    if unit == "raid1" and index == 1 and filter == "HELPFUL|PLAYER" then scans = scans + 1 end
+    return getAura(unit, index, filter)
+end
+for _ = 1, 10 do
+    for _, frame in ipairs(s.frames) do
+        if frame.events.UNIT_AURA then frame:Fire("OnEvent", "UNIT_AURA", "raid1") end
+    end
+end
+s:Flush()
+C_UnitAuras.GetAuraDataByIndex = getAura
+assert(scans == 1, "a burst of aura events should scan HoTs once per visible unit")
 assert(raid.hotIcons[1].texture == 2 and raid.hotCount == 1)
 s.denyAuras = true
 s:Event("UNIT_AURA", "raid1")

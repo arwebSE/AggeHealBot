@@ -1,6 +1,10 @@
 local _, A = ...
 local projectURL = "https://www.curseforge.com/wow/addons/aggehealbot"
 local highlights = {
+    ["2.2.1"] = {
+        "Reduced HoT refresh work on custom frames",
+        "Reduced macro binding refresh work",
+    },
     ["2.2.0"] = {
         "See your HoTs on custom frames",
         "Bind saved macros under Home > Actions",

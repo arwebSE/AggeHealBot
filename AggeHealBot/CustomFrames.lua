@@ -8,6 +8,7 @@ local layoutScale = 1
 local positionedForRaid
 local showPets, showPortraits, showLastNames, healthFormat
 local showSpecIcons, showHots
+local pendingHots, hotRefreshQueued = {}, false
 local layoutEditing, layoutVisibility = false, false
 local solid = "Interface\\Buttons\\WHITE8X8"
 local shadow = {0.08, 0.06, 0.05, 0.98}
@@ -306,8 +307,12 @@ local function UpdateHots(frame, unit)
             icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
             frame.hotIcons[i] = icon
         end
-        if i <= count then icon:SetTexture(icons[i]) end
-        icon:SetShown(i <= count)
+        local texture = i <= count and icons[i] or nil
+        if icon.hotTexture ~= texture then
+            icon.hotTexture = texture
+            if texture then icon:SetTexture(texture) end
+            icon:SetShown(texture ~= nil)
+        end
     end
     if frame.hotCount ~= count then
         frame.unitName:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -20 - count * (size + 1), size == 8 and -2 or -4)
@@ -320,6 +325,20 @@ function A.RefreshCustomHots()
     for token, frame in pairs(units) do
         if Read(frame.IsShown, frame) then UpdateHots(frame, token) end
     end
+end
+local function QueueHotUpdate(unit)
+    local frame = units[unit]
+    if not frame or not Read(frame.IsShown, frame) then return end
+    pendingHots[unit] = frame
+    if hotRefreshQueued then return end
+    hotRefreshQueued = true
+    C_Timer.After(0, function()
+        hotRefreshQueued = false
+        for token, queuedFrame in pairs(pendingHots) do
+            pendingHots[token] = nil
+            if Read(queuedFrame.IsShown, queuedFrame) then UpdateHots(queuedFrame, token) end
+        end
+    end)
 end
 function A.UpdateCustomUnitArt(frame, unit)
     UpdateHots(frame, unit)
@@ -482,9 +501,8 @@ local function WatchUnitEvents()
     events:SetScript("OnEvent", function(_, event, unit)
         if event == "UNIT_AURA" or event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_REGEN_DISABLED" then
             if not showHots then return end
-            if event == "UNIT_AURA" and not secret(unit) then
-                local frame = units[unit]
-                if frame and Read(frame.IsShown, frame) then UpdateHots(frame, unit) end
+            if event == "UNIT_AURA" then
+                if not secret(unit) and type(unit) == "string" then QueueHotUpdate(unit) end
             else
                 A.RefreshCustomHots()
             end

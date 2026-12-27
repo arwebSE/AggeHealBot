@@ -1278,7 +1278,10 @@ Apply = function(frame)
         local plainLeft = b.prefix == "" and b.button == 1
         local itemMacro = bindingAction == "item" and ItemBindingMacro(b, frame)
         local namedMacro = bindingAction == "macro" and A.SavedMacroIcon(b.macroName) and b.macroName or nil
-        Set(frame, b.prefix .. "macro" .. b.button, namedMacro)
+        local macroKey = b.prefix .. "macro" .. b.button
+        if namedMacro or state.original[macroKey] then
+            Set(frame, macroKey, namedMacro)
+        end
         if wandFrames[frame] then
             Set(frame, b.prefix .. "ahb-wand-action" .. b.button,
                 canWand and (bindingAction == "wand" and "start" or bindingAction == "spell" and b.spell and "spell") or nil)

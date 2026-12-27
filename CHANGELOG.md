@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.1 — 2026-12-27
+
+- Batch repeated HoT updates on custom frames and skip macro attribute checks for bindings that never used a macro.
+
 ## 2.2.0 — 2026-12-19
 
 - Show up to three of your own active healing-over-time effects on custom frames. Toggle **Show my HoTs** in Edit Layout.
